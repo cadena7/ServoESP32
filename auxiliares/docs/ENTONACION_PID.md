@@ -28,21 +28,27 @@ flowchart TD
 
 ### Del encoder al error de control
 
-La muestra $k$ se obtiene con un período nominal $T_s=10\,\mathrm{ms}$, equivalente a $100\,\mathrm{Hz}$. La función de saturación simétrica utilizada en las ecuaciones es $\operatorname{sat}_L(y)=\min(L,\max(-L,y))$.
+La muestra $k$ se obtiene con un período nominal $T_s = 10$ ms, equivalente a una frecuencia de 100 Hz. La función de saturación simétrica utilizada en las ecuaciones se define para $L \ge 0$ como sigue.
 
-$$
+```math
+\mathrm{sat}_L(y)=\min(L,\max(-L,y)).
+```
+
+En cada muestra, el error de seguimiento es la diferencia entre la referencia y la posición medida.
+
+```math
 \varepsilon_k=XT_k-X_k
-$$
+```
 
 El firmware abre el lazo si `ERRORPARAR` es positivo y $|\varepsilon_k|$ supera ese umbral. Esta comparación utiliza el error original en cuentas, antes de aplicar la ganancia variable, la zona muerta o la saturación. Si continúa el control, el error que reciben las tres ramas es
 
-$$
+```math
 e_k =
 \begin{cases}
 0, & |\varepsilon_k| < Z, \\
-\operatorname{sat}_{E_{\max}}\!\left((1+G_k)\,\varepsilon_k\right), & |\varepsilon_k|\ge Z .
+\mathrm{sat}_{E_{\max}}\left((1+G_k)\,\varepsilon_k\right), & |\varepsilon_k|\ge Z .
 \end{cases}
-$$
+```
 
 Aquí $Z$ corresponde a `ZONA`, $E_{\max}$ a `EMAX` y $G_k$ a la corrección adicional de `CGAIN`. El PID puro utiliza $G_k=0$. La zona muerta se evalúa sobre el error original. En el borde exacto de la zona, el error pasa al PID.
 
@@ -68,18 +74,18 @@ flowchart TD
 
 Sea $h_k$ el bit 1 de `HAB` al entrar en [`PidControl.ejec`](../../micropython/control.py). El bit 0 habilita el lazo. Con el lazo cerrado, las ecuaciones implementadas son
 
-$$
+```math
 \begin{aligned}
 P_k &= K_P e_k,\\
 D_k &= K_D(e_k-e_{k-1}),\\
 I_k &=
 \begin{cases}
-\operatorname{sat}_{I_L}(I_{k-1}+K_I e_k), & h_k=1,\\
+\mathrm{sat}_{I_L}(I_{k-1}+K_I e_k), & h_k=1,\\
 0, & h_k=0,
 \end{cases}\\
-U_k &= \operatorname{trunc}\!\left(\operatorname{sat}_{U_{\max}}(P_k+I_k+D_k)\right).
+U_k &= \mathrm{trunc}\left(\mathrm{sat}_{U_{\max}}(P_k+I_k+D_k)\right).
 \end{aligned}
-$$
+```
 
 $U_k$ es el mando calculado antes de las protecciones del actuador. El signo indica sentido. La conversión a entero trunca hacia cero. La derivada emplea la diferencia de errores entre muestras sin un filtro propio.
 
@@ -91,13 +97,13 @@ $U_k$ es el mando calculado antes de las protecciones del actuador. El signo ind
 
 En el ciclo normal de [`Eje._cycle`](../../micropython/control.py), el ESP32 calcula el mando **antes** de actualizar el bit de integración. Lee `tr.VelActual` antes de avanzar el generador de trayectoria. Si llamamos $v_k$ a esa velocidad en cuentas por muestra,
 
-$$
+```math
 h_{k+1} =
 \begin{cases}
 1, & v_k=0,\\
 0, & v_k\ne 0 .
 \end{cases}
-$$
+```
 
 ```mermaid
 flowchart TD
@@ -134,7 +140,7 @@ Esta secuencia se obtuvo ejecutando [el controlador](../../micropython/control.p
 
 Para reproducir `CGAIN.calcula`, sean $a=|\varepsilon_k|$, $R$ el valor de `RANGO` y $M$ el de `MAGNITUD`. Dentro de la ventana $R>0$ y $a\le R$, el firmware efectúa ocho cuadrados sucesivos, equivalentes en aritmética exacta a
 
-$$
+```math
 q=\left(1+\frac{2-5a/R}{256}\right)^{256},
 \qquad
 G_k=\frac{M}{7.33}
@@ -142,7 +148,7 @@ G_k=\frac{M}{7.33}
 7.33, & q>7,\\
 q, & q\le 7 .
 \end{cases}
-$$
+```
 
 Fuera de la ventana o con $R=0$, $G_k=0$. Esta función modifica el error de las tres ramas. Por eso la [segunda etapa del autotuning](AUTOTUNING.md#segunda-etapa-opcional-de-cgain) mantiene las ganancias PID fijas y vuelve a medir el resultado con CGAIN.
 
@@ -150,9 +156,9 @@ Fuera de la ventana o con $R=0$, $G_k=0$. Esta función modifica el error de las
 
 En la forma paralela, con integración por Euler y diferencia hacia atrás, las ganancias discretas incorporan el período de muestreo en segundos.
 
-$$
+```math
 K_P=K_{p,c},\qquad K_I=K_{i,c}T_s,\qquad K_D=\frac{K_{d,c}}{T_s}.
-$$
+```
 
 Esta conversión describe las ramas lineales cuando están habilitadas. La integración condicional, CGAIN y las saturaciones también determinan la respuesta real. Cambiar el período obliga a revisar las ganancias y las unidades de velocidad y aceleración.
 

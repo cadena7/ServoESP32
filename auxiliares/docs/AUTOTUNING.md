@@ -182,24 +182,24 @@ Los perfiles Precisión, Conservador, Equilibrado y Rápido admiten pesos person
 
 Sea $\varepsilon_k=XT_k-X_k$ el error de seguimiento en cuentas, $t_k$ el tiempo desde el inicio del tramo y $\Delta t_k=t_k-t_{k-1}$ el intervalo medido en segundos. El [supervisor del ESP32](../../micropython/autotune_guard.py) emplea los tiempos registrados para calcular
 
-$$
+```math
 \begin{aligned}
 \mathrm{IAE} &= \sum_k |\varepsilon_k|\,\Delta t_k,\\
 \mathrm{ITAE} &= \sum_k t_k\,|\varepsilon_k|\,\Delta t_k,\\
 \mathrm{RMSE} &= \sqrt{\frac{1}{T}\sum_k \varepsilon_k^2\,\Delta t_k}.
 \end{aligned}
-$$
+```
 
 El IAE acumula error absoluto. El ITAE penaliza más una cuenta de error que persiste hasta el final. El RMSE expresa el error en las mismas unidades que el encoder. De estos tres, el ITAE entra directamente al costo.
 
 Sea $f_{j,m}$ el término normalizado de la fila $m$ de la tabla anterior para el tramo $j$, y $w_m$ su peso en porcentaje. El [optimizador de Flask](../../flask/autotune/optimizer.py) combina los cuatro tramos mediante
 
-$$
+```math
 J_j=\frac{1}{100}\sum_{m=1}^{7}w_m f_{j,m},
 \qquad
 J=0.65\,\frac{J_1+J_2+J_3+J_4}{4}
 +0.35\,\max_j J_j .
-$$
+```
 
 **Ejemplo de cálculo.** Si los costos de los cuatro tramos son 0.08, 0.10, 0.12 y 0.18, la media es 0.12 y el costo combinado es **0.141**. El peor tramo penaliza una mala respuesta en un sentido aunque el promedio sea favorable.
 
