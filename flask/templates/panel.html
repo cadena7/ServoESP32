@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ServoESP32 · Banco de ajuste</title><link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+<script defer src="{{ url_for('static', filename='panel.js') }}"></script><script defer src="{{ url_for('static', filename='autotune.js') }}"></script></head>
+<body data-poll="{{ poll }}"><header><div><strong>ServoESP32</strong><h1>Banco de ajuste</h1></div>
+<span class="bus">Modbus RTU · {{ port }} · {{ baud }} 8N1</span></header>
+<main style="--axes:{{ axes|length }}">
+{% for axis,address in axes.items() %}
+<article data-axis="{{ axis }}" data-address="{{ address }}" data-url="{{ url_for('axis_api', axis=axis) }}">
+<div class="heading"><h2>Eje {{ axis }}</h2><span>RTU {{ address }}</span></div>
+<p class="status" role="status">Conectando…</p>
+<div class="numbers">{% for key,label in [('x','Posición X'),('xt','Referencia XT'),('u','Mando U'),('target','Destino solicitado')] %}
+<div><small>{{ label }}</small><b data-field="{{ key }}">—</b></div>{% endfor %}</div>
+<div class="legend"><span>● Posición</span><span>● Trayectoria</span><small>Últimos 60 s · cuentas</small></div>
+<canvas aria-label="Historial de posición y trayectoria"></canvas>
+<p class="telemetry" data-field="mode">—</p>
+<p class="feedback" role="status"></p>
+{% include 'autotune.html' %}
+<fieldset class="controls" disabled>
+<h3>Movimiento</h3>
+<div class="row"><button data-cmd="cerrar">Cerrar lazo</button><button data-cmd="abrir">Abrir lazo</button></div>
+<form data-action="mover"><button type="button" data-flip-sign aria-label="Invertir signo de destino absoluto" title="Invertir signo">±</button><label>Destino absoluto · cuentas<input name="value" type="number" step="1" min="-2147483648" max="2147483647" required></label><button>Mover</button></form>
+<form data-action="relativo"><button type="button" data-flip-sign aria-label="Invertir signo de desplazamiento relativo" title="Invertir signo">±</button><label>Desplazamiento · cuentas<input type="number" name="value" step="1" required></label><label>Desde<select name="base"><option value="relativo">Posición medida X</option><option value="relativo_destino">Último destino</option></select></label><button>Mover relativo</button></form>
+<section><h3>Ensayos de referencia</h3><p data-field="pattern">—</p>
+<form data-action="ensayo"><label>Modo<select name="mode"><option>ESCALON</option><option>ALEATORIO</option><option>SENO</option></select></label>
+<label>Amplitud ±cuentas<input name="amplitude" type="number" min="1" step="1" value="100" required></label>
+<label>Intervalo · s<input data-modes="ESCALON ALEATORIO" name="interval" type="number" min="0.1" step="any" value="10" required></label>
+<label>Seno · Hz<input data-modes="SENO" name="frequency" type="number" min="0.000001" step="any" value="0.05" required></label>
+<label>Factor VEL seno<input data-modes="SENO" name="factor" type="number" min="0.000001" step="any" value="1" required></label>
+<label>Fase seno · grados<input data-modes="SENO" name="phase" type="number" step="any" min="-360" max="360" value="0" required></label>
+<label><input data-modes="SENO" name="auto_vel" type="checkbox" checked> Ajustar VEL para seno</label>
+<button>Iniciar ensayo</button><button value="ajustar_ensayo">Aplicar al ensayo activo</button></form>{% if axes|length > 1 %}<div class="group"><label><input type="checkbox" data-group> Incluir {{ axis }} en seno conjunto</label> <button type="button" data-start-group>Iniciar seno en ejes seleccionados</button> <span data-group-status role="status"></span></div>{% endif %}<button data-cmd="normal">Finalizar ensayo · modo normal</button> <a data-csv hidden href="{{ url_for('capture_csv', axis=axis) }}">Descargar escalón CSV</a></section>
+<h3>Entradas y salidas</h3>
+<div class="io">{% for n in range(1,4) %}<span data-input="{{ n }}">ENT{{ n }} <b>—</b></span>{% endfor %}</div>
+{% for n in range(1,4) %}<div class="output"><span data-output="{{ n }}">SAL{{ n }} <b>—</b></span>
+<button data-cmd="encender" data-value="{{ n }}" aria-label="Encender SAL{{ n }}">Encender</button>
+<button data-cmd="apagar" data-value="{{ n }}" aria-label="Apagar SAL{{ n }}">Apagar</button></div>{% endfor %}
+<p data-field="limits">—</p>
+<section><h3>Entonación</h3><p data-field="velocity">—</p>
+<form data-action="limites"><label>MINPOS · cuentas<input type="number" name="min" step="1" required></label><label>MAXPOS · cuentas<input type="number" name="max" step="1" required></label><button>Aplicar recorrido</button></form>
+<p data-field="bounds">—</p>
+<p data-field="param_status"></p>
+<table class="params"><thead><tr><th>Parámetro</th><th>Vigente en ESP32</th><th>Último enviado</th><th>Nuevo valor</th></tr></thead><tbody>
+{% for name,p in params.items() %}<tr><th>{{ 'ERRORMAX' if name=='ERRORPARAR' else 'Zona muerta' if name=='ZONA' else name }}<small>{{ p[4] }}</small></th><td data-active="{{ name }}">—</td><td data-sent="{{ name }}">—</td><td><form data-action="{{ name }}"><input aria-label="Nuevo {{ name }}" name="value" type="number" step="{{ '1' if p[1]=='i' or name=='UMAX' else 'any' }}" {% if p[2] is not none %}min="{{ p[2] }}"{% endif %} {% if p[3] is not none %}max="{{ p[3] }}"{% endif %} required><button>Enviar</button></form></td></tr>{% endfor %}
+{% for name,label in [('UMIN','PWM mínimo (−UMAX)'),('MINPOS','Destino mínimo · cuentas'),('MAXPOS','Destino máximo · cuentas'),('EMAX','Saturación del error PID'),('EMIN','Tolerancia de trayectoria'),('HAB','Bits de lazo e integral')] %}
+<tr><th>{{ name }}<small>{{ label }}</small></th><td data-active="{{ name }}">—</td><td data-sent="{{ name }}">—</td><td>{% if name in ("MINPOS","MAXPOS") %}<form data-action="{{ name }}"><input aria-label="Nuevo {{ name }}" name="value" type="number" step="1" min="-2147483648" max="2147483647" required><button>Enviar</button></form>{% else %}Solo lectura{% endif %}</td></tr>{% endfor %}
+</tbody></table><button type="button" data-export>Exportar parámetros de {{ axis }} (.json)</button> <span data-export-status role="status"></span></section>
+<section><h3>Búsqueda de inicio</h3>
+<p data-field="home">—</p><p data-field="home_phase">—</p>
+<label>Modo de búsqueda<select data-home-mode>
+<option value="auto">Automático según firmware</option>
+<option value="legacy">Legacy (OG) · paro desde Flask</option>
+<option value="protected">Mejorado · paro en el ESP32</option>
+</select></label>
+<form data-action="inicio"><label>Fuente<select name="value">
+<option value="0">Predeterminada</option>{% for n in range(1,4) %}<option value="{{ n }}">ENT{{ n }}</option>{% endfor %}<option value="4">Índice Z</option>
+</select></label><button>Armar solo captura manual</button></form><p>Para capturar manualmente, arma el sensor y usa Mover o Mover relativo. En Legacy, Flask ordena el paro al leer la marca. En Mejorado, el ESP32 corta el PWM al capturarla.</p>
+<form data-action="inicio_auto">
+<label>Paso con signo · cuentas<input name="step" type="number" step="1" required></label>
+<label>Recorrido máximo con signo · cuentas<input name="travel" type="number" step="1" required></label>
+
+<label>Offset desde la marca · cuentas<input name="offset" type="number" step="1" value="{{ home_offsets.get(axis) if home_offsets.get(axis) is not none else '' }}"></label>
+<label>Tolerancia · cuentas<input name="tolerance" type="number" step="1" min="0" value="0" required></label>
+<label>Tiempo máximo · s<input name="timeout" type="number" step="any" min="1" max="3600" value="60" required></label>
+<button value="inicio_marca">Buscar inicio en la marca</button>
+<button value="inicio_offset">Buscar inicio con offset</button>
+<p>El recorrido se mide desde la posición inicial y lleva el mismo signo que el paso. El offset se suma a la marca solo al buscar con offset. Ambas búsquedas automáticas terminan con referencia cero y lazo cerrado.</p></form><button data-cmd="cancelar">Cancelar búsqueda</button></section>
+<section><h3>Mando manual y seguimiento</h3><form data-action="manual"><button type="button" data-flip-sign aria-label="Invertir signo de PWM manual" title="Invertir signo">±</button><label>PWM manual · entero de −65535 a +65535<input type="number" name="value" min="-65535" max="65535" step="1" required></label><button>Aplicar PWM</button></form><p>Aplicar PWM abre el lazo. El controlador limita la magnitud a UMAX.</p>
+<form data-action="seguir_con_velocidad"><button type="button" data-flip-sign aria-label="Invertir signo de VELSEG">±</button><label>Velocidad de seguimiento (VELSEG) · cuentas/muestra<input type="number" name="value" step="any" required></label><button>Activar seguimiento</button></form><button data-cmd="dejar_seguir">Quitar seguimiento</button></section>
+<button class="reset" data-cmd="restablecer">Restablecer eje…</button>
+</fieldset></article>{% endfor %}</main><footer>Programado por Edgar Omar Cadena Zepeda</footer></body></html>

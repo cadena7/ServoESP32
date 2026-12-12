@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ServoESP32 · Banco de ajuste</title><style>*{box-sizing:border-box} :root{color-scheme:dark;font:15px Inter,system-ui,sans-serif;background:#101820;color:#eaf0f3}
+body{margin:0}header,main{max-width:2000px;margin:auto;padding:22px clamp(12px,2.4vw,44px)}
+header,.heading,.row,.output,.io,.legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.heading{justify-content:space-between} header{border-bottom:1px solid #374854}header strong,.legend span:first-child{color:#66ddcb}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,3vw,34px);letter-spacing:-.035em}h2{font-size:24px}h3,summary{font-size:15px;font-weight:650}
+.bus,.heading span,small{color:#aec1c9} .bus,b,input,select{font-variant-numeric:tabular-nums}
+main{display:grid;grid-template-columns:repeat(var(--axes),minmax(0,1fr));gap:14px;align-items:start}
+article{background:#19252f;border:1px solid #394b57;border-radius:12px;padding:clamp(12px,1.4vw,24px);min-width:0}
+.status{color:#eac27f;overflow-wrap:anywhere;font-size:.85rem;margin:6px 0 16px}.online{color:#79d7ac}
+.numbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.numbers b,.numbers small{display:block}.numbers b{font:600 clamp(14px,1.65vw,26px) monospace;overflow-wrap:anywhere}
+.legend{font-size:.8rem;margin-top:18px}.legend span:nth-child(2){color:#efb96e}.legend small{margin-left:auto}
+canvas{width:100%;height:155px;display:block;background:#131e27;border-radius:5px;margin:6px 0}
+.telemetry,.feedback,.controls p{font-size:.86rem;color:#c9d7de;line-height:1.45}.feedback:not(:empty){border-left:3px solid #eeb568;padding:6px 8px;margin-top:10px}
+.controls{padding:0;margin:0;border:0;min-width:0}.controls h3,details{border-top:1px solid #354853;margin:14px 0 8px;padding-top:12px}
+form{display:flex;align-items:end;flex-wrap:wrap;gap:6px;margin:9px 0}label{flex:1 1 78px;min-width:0;color:#bdcdd4;font-size:.81rem}
+input,select,button{font:inherit;color:inherit;border-radius:5px;border:1px solid #526772;background:#121e27;padding:7px 9px}input,select{width:100%;display:block;margin-top:4px}button{background:#263b48;cursor:pointer;font-size:.85rem}button:hover:enabled{border-color:#67d6c6}button:disabled{opacity:.45;cursor:default}form button{background:#20514d}
+.output{margin:6px 0}.output span{margin-right:auto}.io{justify-content:space-between;margin:8px 0 16px;padding-bottom:8px;border-bottom:1px solid #354853}
+[data-input],[data-output]{font-size:.82rem}[data-input]::before,[data-output]::before{content:'';display:inline-block;width:9px;height:9px;border:1px solid #758690;border-radius:50%;margin-right:5px;background:#34434d}
+[data-level="1"]::before{background:#67ddae;border-color:#67ddae}summary{cursor:pointer;margin-bottom:8px}.reset{margin-top:12px;color:#ffd6aa}
+@media(max-width:1150px){main{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}}@media(max-width:600px){main{grid-template-columns:1fr}}
+.params{width:100%;border-collapse:collapse;text-align:left;font-size:.86rem}.params th,.params td{padding:4px;border-bottom:1px solid #34444f}.params th small{display:block;font-weight:400}.params form{display:flex;flex-wrap:nowrap;margin:0}.params input{width:100%;min-width:45px;margin:0}.params td[data-active],.params td[data-sent]{font-family:monospace;overflow-wrap:anywhere}
+
+.group{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}.group label{flex:0 1 auto}input[type=checkbox]{display:inline-block;width:auto}a{color:#66ddcb}.numbers{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+[hidden]{display:none !important}footer{text-align:center;padding:16px;color:#bdcdd4;font-size:.85rem}
+.tune svg{display:block;width:100%;background:#101820}.tune small,.tune p{display:block;margin:8px 0}.tune summary{color:#7ce0cc}</style>
+</head>
+<body data-poll="500"><header><div><strong>ServoESP32</strong><h1>Banco de ajuste</h1></div>
+<span class="bus">Vista previa local · dos ejes simulados</span></header>
+<main style="--axes:2">
+
+<article data-axis="X" data-address="22" data-url="/api/X">
+<div class="heading"><h2>Eje X</h2><span>RTU 22 · OG</span></div>
+<p class="status" role="status">Conectando…</p>
+<div class="numbers">
+<div><small>Posición X</small><b data-field="x">—</b></div>
+<div><small>Referencia XT</small><b data-field="xt">—</b></div>
+<div><small>Mando U</small><b data-field="u">—</b></div>
+<div><small>Destino solicitado</small><b data-field="target">—</b></div></div>
+<div class="legend"><span>● Posición</span><span>● Trayectoria</span><small>Últimos 60 s · cuentas</small></div>
+<canvas aria-label="Historial de posición y trayectoria"></canvas>
+<p class="telemetry" data-field="mode">—</p>
+<p class="feedback" role="status"></p>
+<details class="tune"><summary>Autotuning PID · X</summary>
+<p>Ejemplo precalculado en el simulador DC. La optimización interactiva se ejecuta en Flask.</p>
+<h3>Mejora validada</h3><p>17 propuestas · Última validación a 80% del recorrido · inercia ×1.0</p>
+<small>Posición en cuentas · propuesta en verde, original en azul y trayectoria en naranja</small><small>X · 0 … 321</small><svg viewBox="0 0 400 88"><polyline fill="none" stroke="#9ba6ff" stroke-width="1.8" points="5.0,81.0 7.0,81.0 8.9,81.0 10.9,81.0 12.8,81.0 14.8,81.0 16.8,81.0 18.7,80.8 20.7,80.5 22.6,80.3 24.6,80.1 26.6,79.6 28.5,79.2 30.5,79.0 32.4,78.5 34.4,78.0 36.4,77.4 38.3,76.9 40.3,76.5 42.2,75.8 44.2,75.1 46.2,74.4 48.1,73.7 50.1,73.0 52.0,72.1 54.0,71.4 56.0,70.5 57.9,69.6 59.9,68.5 61.8,67.6 63.8,66.7 65.8,65.5 67.7,64.6 69.7,63.5 71.6,62.4 73.6,61.2 75.6,60.1 77.5,58.7 79.5,57.6 81.4,56.4 83.4,55.3 85.4,54.2 87.3,53.0 89.3,51.9 91.2,50.8 93.2,49.8 95.2,48.5 97.1,47.3 99.1,46.2 101.0,45.1 103.0,43.9 104.9,43.0 106.9,41.7 108.9,40.5 110.8,39.4 112.8,38.2 114.7,37.1 116.7,36.2 118.7,34.8 120.6,33.7 122.6,32.6 124.5,31.4 126.5,30.3 128.5,29.1 130.4,28.2 132.4,26.9 134.3,25.7 136.3,24.8 138.3,23.7 140.2,22.6 142.2,21.4 144.1,20.5 146.1,19.6 148.1,18.7 150.0,17.8 152.0,16.9 153.9,16.2 155.9,15.5 157.9,14.6 159.8,14.1 161.8,13.5 163.7,12.8 165.7,12.1 167.7,11.6 169.6,11.2 171.6,10.7 173.5,10.5 175.5,10.0 177.5,9.6 179.4,9.4 181.4,9.1 183.3,8.9 185.3,8.7 187.3,8.5 189.2,8.2 191.2,8.2 193.1,8.0 195.1,8.0 197.1,8.0 199.0,8.0 201.0,8.0 202.9,8.0 204.9,8.0 206.9,8.0 208.8,8.2 210.8,8.2 212.7,8.2 214.7,8.2 216.7,8.2 218.6,8.2 220.6,8.2 222.5,8.2 224.5,8.2 226.5,8.2 228.4,8.2 230.4,8.2 232.3,8.2 234.3,8.2 236.3,8.2 238.2,8.2 240.2,8.2 242.1,8.2 244.1,8.2 246.1,8.2 248.0,8.2 250.0,8.2 251.9,8.2 253.9,8.2 255.9,8.2 257.8,8.2 259.8,8.2 261.7,8.2 263.7,8.2 265.7,8.2 267.6,8.2 269.6,8.2 271.5,8.2 273.5,8.2 275.5,8.2 277.4,8.2 279.4,8.2 281.3,8.2 283.3,8.2 285.3,8.2 287.2,8.2 289.2,8.2 291.1,8.2 293.1,8.2 295.1,8.2 297.0,8.2 299.0,8.2 300.9,8.2 302.9,8.2 304.8,8.2 306.8,8.2 308.8,8.2 310.7,8.2 312.7,8.2 314.6,8.2 316.6,8.2 318.6,8.2 320.5,8.2 322.5,8.2 324.4,8.2 326.4,8.2 328.4,8.2 330.3,8.2 332.3,8.2 334.2,8.2 336.2,8.2 338.2,8.2 340.1,8.2 342.1,8.2 344.0,8.2 346.0,8.2 348.0,8.2 349.9,8.2 351.9,8.2 353.8,8.2 355.8,8.2 357.8,8.2 359.7,8.2 361.7,8.2 363.6,8.2 365.6,8.2 367.6,8.2 369.5,8.2 371.5,8.2 373.4,8.2 375.4,8.2 377.4,8.2 379.3,8.2 381.3,8.2 383.2,8.2 385.2,8.2 387.2,8.2 389.1,8.2 391.1,8.2 393.0,8.2 395.0,8.2"/><polyline fill="none" stroke="#6ee2cd" stroke-width="1.8" points="5.0,81.0 7.0,81.0 8.9,81.0 10.9,81.0 12.8,81.0 14.8,81.0 16.8,80.8 18.7,80.5 20.7,80.3 22.6,80.1 24.6,79.6 26.6,79.4 28.5,79.0 30.5,78.5 32.4,78.0 34.4,77.6 36.4,76.9 38.3,76.5 40.3,75.8 42.2,75.3 44.2,74.6 46.2,73.7 48.1,73.0 50.1,72.4 52.0,71.4 54.0,70.8 56.0,69.9 57.9,68.7 59.9,67.8 61.8,66.9 63.8,65.8 65.8,64.9 67.7,63.5 69.7,62.6 71.6,61.2 73.6,60.1 75.6,58.9 77.5,57.8 79.5,56.7 81.4,55.5 83.4,54.4 85.4,53.3 87.3,52.3 89.3,51.0 91.2,49.8 93.2,48.7 95.2,47.6 97.1,46.4 99.1,45.3 101.0,44.2 103.0,43.0 104.9,41.9 106.9,40.7 108.9,39.6 110.8,38.5 112.8,37.3 114.7,36.2 116.7,35.1 118.7,33.9 120.6,32.8 122.6,31.7 124.5,30.5 126.5,29.4 128.5,28.2 130.4,27.1 132.4,26.0 134.3,25.1 136.3,23.7 138.3,22.8 140.2,21.6 142.2,20.7 144.1,19.6 146.1,18.7 148.1,17.8 150.0,17.1 152.0,16.4 153.9,15.5 155.9,14.8 157.9,14.1 159.8,13.5 161.8,13.0 163.7,12.3 165.7,11.9 167.7,11.4 169.6,10.7 171.6,10.5 173.5,10.0 175.5,9.6 177.5,9.4 179.4,9.1 181.4,8.9 183.3,8.7 185.3,8.5 187.3,8.2 189.2,8.0 191.2,8.0 193.1,8.0 195.1,8.0 197.1,8.0 199.0,8.0 201.0,8.2 202.9,8.2 204.9,8.2 206.9,8.2 208.8,8.2 210.8,8.2 212.7,8.2 214.7,8.2 216.7,8.2 218.6,8.2 220.6,8.2 222.5,8.2 224.5,8.2 226.5,8.2 228.4,8.2 230.4,8.2 232.3,8.2 234.3,8.2 236.3,8.2 238.2,8.2 240.2,8.2 242.1,8.2 244.1,8.2 246.1,8.2 248.0,8.2 250.0,8.2 251.9,8.2 253.9,8.2 255.9,8.2 257.8,8.2 259.8,8.2 261.7,8.2 263.7,8.2 265.7,8.2 267.6,8.2 269.6,8.2 271.5,8.2 273.5,8.2 275.5,8.2 277.4,8.2 279.4,8.2 281.3,8.2 283.3,8.2 285.3,8.2 287.2,8.2 289.2,8.2 291.1,8.2 293.1,8.2 295.1,8.2 297.0,8.2 299.0,8.2 300.9,8.2 302.9,8.2 304.8,8.2 306.8,8.2 308.8,8.2 310.7,8.2 312.7,8.2 314.6,8.2 316.6,8.2 318.6,8.2 320.5,8.2 322.5,8.2 324.4,8.2 326.4,8.2 328.4,8.2 330.3,8.2 332.3,8.2 334.2,8.2 336.2,8.2 338.2,8.2 340.1,8.2 342.1,8.2 344.0,8.2 346.0,8.2 348.0,8.2 349.9,8.2 351.9,8.2 353.8,8.2 355.8,8.2 357.8,8.2 359.7,8.2 361.7,8.2 363.6,8.2 365.6,8.2 367.6,8.2 369.5,8.2 371.5,8.2 373.4,8.2 375.4,8.2 377.4,8.2 379.3,8.2 381.3,8.2 383.2,8.2 385.2,8.2 387.2,8.2 389.1,8.2 391.1,8.2 393.0,8.2 395.0,8.2"/><polyline fill="none" stroke="#ffbe68" stroke-width="1.8" points="5.0,81.0 7.0,81.0 8.9,80.9 10.9,80.8 12.8,80.6 14.8,80.5 16.8,80.2 18.7,80.0 20.7,79.7 22.6,79.4 24.6,79.0 26.6,78.6 28.5,78.2 30.5,77.7 32.4,77.2 34.4,76.6 36.4,76.1 38.3,75.4 40.3,74.8 42.2,74.1 44.2,73.4 46.2,72.6 48.1,71.8 50.1,71.0 52.0,70.1 54.0,69.2 56.0,68.2 57.9,67.2 59.9,66.2 61.8,65.2 63.8,64.1 65.8,63.0 67.7,61.8 69.7,60.7 71.6,59.5 73.6,58.4 75.6,57.3 77.5,56.1 79.5,55.0 81.4,53.9 83.4,52.7 85.4,51.6 87.3,50.4 89.3,49.3 91.2,48.2 93.2,47.0 95.2,45.9 97.1,44.8 99.1,43.6 101.0,42.5 103.0,41.3 104.9,40.2 106.9,39.1 108.9,37.9 110.8,36.8 112.8,35.7 114.7,34.5 116.7,33.4 118.7,32.3 120.6,31.1 122.6,30.0 124.5,28.8 126.5,27.7 128.5,26.6 130.4,25.4 132.4,24.3 134.3,23.3 136.3,22.2 138.3,21.2 140.2,20.3 142.2,19.4 144.1,18.5 146.1,17.6 148.1,16.8 150.0,16.1 152.0,15.3 153.9,14.6 155.9,14.0 157.9,13.3 159.8,12.7 161.8,12.2 163.7,11.7 165.7,11.2 167.7,10.7 169.6,10.3 171.6,10.0 173.5,9.6 175.5,9.3 177.5,9.1 179.4,8.8 181.4,8.6 183.3,8.5 185.3,8.4 187.3,8.2 189.2,8.2 191.2,8.2 193.1,8.2 195.1,8.2 197.1,8.2 199.0,8.2 201.0,8.2 202.9,8.2 204.9,8.2 206.9,8.2 208.8,8.2 210.8,8.2 212.7,8.2 214.7,8.2 216.7,8.2 218.6,8.2 220.6,8.2 222.5,8.2 224.5,8.2 226.5,8.2 228.4,8.2 230.4,8.2 232.3,8.2 234.3,8.2 236.3,8.2 238.2,8.2 240.2,8.2 242.1,8.2 244.1,8.2 246.1,8.2 248.0,8.2 250.0,8.2 251.9,8.2 253.9,8.2 255.9,8.2 257.8,8.2 259.8,8.2 261.7,8.2 263.7,8.2 265.7,8.2 267.6,8.2 269.6,8.2 271.5,8.2 273.5,8.2 275.5,8.2 277.4,8.2 279.4,8.2 281.3,8.2 283.3,8.2 285.3,8.2 287.2,8.2 289.2,8.2 291.1,8.2 293.1,8.2 295.1,8.2 297.0,8.2 299.0,8.2 300.9,8.2 302.9,8.2 304.8,8.2 306.8,8.2 308.8,8.2 310.7,8.2 312.7,8.2 314.6,8.2 316.6,8.2 318.6,8.2 320.5,8.2 322.5,8.2 324.4,8.2 326.4,8.2 328.4,8.2 330.3,8.2 332.3,8.2 334.2,8.2 336.2,8.2 338.2,8.2 340.1,8.2 342.1,8.2 344.0,8.2 346.0,8.2 348.0,8.2 349.9,8.2 351.9,8.2 353.8,8.2 355.8,8.2 357.8,8.2 359.7,8.2 361.7,8.2 363.6,8.2 365.6,8.2 367.6,8.2 369.5,8.2 371.5,8.2 373.4,8.2 375.4,8.2 377.4,8.2 379.3,8.2 381.3,8.2 383.2,8.2 385.2,8.2 387.2,8.2 389.1,8.2 391.1,8.2 393.0,8.2 395.0,8.2"/></svg><small>Error XT − X · -1 … 12.4</small><svg viewBox="0 0 400 88"><polyline fill="none" stroke="#9ba6ff" stroke-width="1.8" points="5.0,75.5 7.0,74.7 8.9,72.9 10.9,70.3 12.8,66.8 14.8,62.4 16.8,57.2 18.7,56.5 20.7,55.0 22.6,52.6 24.6,49.3 26.6,50.6 28.5,51.1 30.5,45.2 32.4,43.8 34.4,41.7 36.4,44.1 38.3,40.1 40.3,35.3 42.2,35.1 44.2,34.0 46.2,32.0 48.1,29.2 50.1,25.5 52.0,26.4 54.0,20.9 56.0,20.0 57.9,18.3 59.9,21.1 61.8,17.6 63.8,13.2 65.8,13.5 67.7,8.0 69.7,8.0 71.6,8.0 73.6,8.0 75.6,8.0 77.5,13.5 79.5,13.5 81.4,13.5 83.4,13.5 85.4,13.5 87.3,13.5 89.3,13.5 91.2,13.5 93.2,8.0 95.2,13.5 97.1,13.5 99.1,13.5 101.0,13.5 103.0,13.5 104.9,8.0 106.9,13.5 108.9,13.5 110.8,13.5 112.8,13.5 114.7,13.5 116.7,8.0 118.7,13.5 120.6,13.5 122.6,13.5 124.5,13.5 126.5,13.5 128.5,13.5 130.4,8.0 132.4,14.3 134.3,16.1 136.3,13.2 138.3,16.7 140.2,21.1 142.2,26.4 144.1,27.0 146.1,28.5 148.1,30.9 150.0,34.2 152.0,38.4 153.9,37.9 155.9,38.4 157.9,45.2 159.8,41.9 161.8,44.9 163.7,48.9 165.7,53.7 167.7,53.9 169.6,55.0 171.6,57.0 173.5,54.3 175.5,58.1 177.5,62.6 179.4,62.6 181.4,63.5 183.3,65.3 185.3,67.9 187.3,70.1 189.2,75.5 191.2,75.5 193.1,81.0 195.1,81.0 197.1,81.0 199.0,81.0 201.0,81.0 202.9,81.0 204.9,81.0 206.9,81.0 208.8,75.5 210.8,75.5 212.7,75.5 214.7,75.5 216.7,75.5 218.6,75.5 220.6,75.5 222.5,75.5 224.5,75.5 226.5,75.5 228.4,75.5 230.4,75.5 232.3,75.5 234.3,75.5 236.3,75.5 238.2,75.5 240.2,75.5 242.1,75.5 244.1,75.5 246.1,75.5 248.0,75.5 250.0,75.5 251.9,75.5 253.9,75.5 255.9,75.5 257.8,75.5 259.8,75.5 261.7,75.5 263.7,75.5 265.7,75.5 267.6,75.5 269.6,75.5 271.5,75.5 273.5,75.5 275.5,75.5 277.4,75.5 279.4,75.5 281.3,75.5 283.3,75.5 285.3,75.5 287.2,75.5 289.2,75.5 291.1,75.5 293.1,75.5 295.1,75.5 297.0,75.5 299.0,75.5 300.9,75.5 302.9,75.5 304.8,75.5 306.8,75.5 308.8,75.5 310.7,75.5 312.7,75.5 314.6,75.5 316.6,75.5 318.6,75.5 320.5,75.5 322.5,75.5 324.4,75.5 326.4,75.5 328.4,75.5 330.3,75.5 332.3,75.5 334.2,75.5 336.2,75.5 338.2,75.5 340.1,75.5 342.1,75.5 344.0,75.5 346.0,75.5 348.0,75.5 349.9,75.5 351.9,75.5 353.8,75.5 355.8,75.5 357.8,75.5 359.7,75.5 361.7,75.5 363.6,75.5 365.6,75.5 367.6,75.5 369.5,75.5 371.5,75.5 373.4,75.5 375.4,75.5 377.4,75.5 379.3,75.5 381.3,75.5 383.2,75.5 385.2,75.5 387.2,75.5 389.1,75.5 391.1,75.5 393.0,75.5 395.0,75.5"/><polyline fill="none" stroke="#6ee2cd" stroke-width="1.8" points="5.0,75.5 7.0,74.7 8.9,72.9 10.9,70.3 12.8,66.8 14.8,62.4 16.8,62.6 18.7,62.0 20.7,60.5 22.6,58.1 24.6,60.2 26.6,56.1 28.5,56.5 30.5,56.1 32.4,54.8 34.4,52.6 36.4,55.0 38.3,51.1 40.3,51.7 42.2,46.0 44.2,44.9 46.2,48.4 48.1,45.6 50.1,41.9 52.0,42.8 54.0,37.3 56.0,36.4 57.9,40.1 59.9,37.5 61.8,34.0 63.8,35.1 65.8,29.9 67.7,35.3 69.7,29.9 71.6,35.3 73.6,35.3 75.6,35.3 77.5,35.3 79.5,35.3 81.4,35.3 83.4,35.3 85.4,35.3 87.3,29.9 89.3,35.3 91.2,35.3 93.2,35.3 95.2,35.3 97.1,35.3 99.1,35.3 101.0,35.3 103.0,35.3 104.9,35.3 106.9,35.3 108.9,35.3 110.8,35.3 112.8,35.3 114.7,35.3 116.7,35.3 118.7,35.3 120.6,35.3 122.6,35.3 124.5,35.3 126.5,35.3 128.5,35.3 130.4,35.3 132.4,36.2 134.3,32.5 136.3,40.6 138.3,38.6 140.2,43.0 142.2,42.8 144.1,48.9 146.1,50.4 148.1,52.8 150.0,50.6 152.0,49.3 153.9,54.3 155.9,54.8 157.9,56.1 159.8,58.3 161.8,55.9 163.7,59.8 165.7,59.1 167.7,59.4 169.6,65.9 171.6,62.4 173.5,65.3 175.5,69.0 177.5,68.1 179.4,68.1 181.4,69.0 183.3,70.7 185.3,73.4 187.3,75.5 189.2,81.0 191.2,81.0 193.1,81.0 195.1,81.0 197.1,81.0 199.0,81.0 201.0,75.5 202.9,75.5 204.9,75.5 206.9,75.5 208.8,75.5 210.8,75.5 212.7,75.5 214.7,75.5 216.7,75.5 218.6,75.5 220.6,75.5 222.5,75.5 224.5,75.5 226.5,75.5 228.4,75.5 230.4,75.5 232.3,75.5 234.3,75.5 236.3,75.5 238.2,75.5 240.2,75.5 242.1,75.5 244.1,75.5 246.1,75.5 248.0,75.5 250.0,75.5 251.9,75.5 253.9,75.5 255.9,75.5 257.8,75.5 259.8,75.5 261.7,75.5 263.7,75.5 265.7,75.5 267.6,75.5 269.6,75.5 271.5,75.5 273.5,75.5 275.5,75.5 277.4,75.5 279.4,75.5 281.3,75.5 283.3,75.5 285.3,75.5 287.2,75.5 289.2,75.5 291.1,75.5 293.1,75.5 295.1,75.5 297.0,75.5 299.0,75.5 300.9,75.5 302.9,75.5 304.8,75.5 306.8,75.5 308.8,75.5 310.7,75.5 312.7,75.5 314.6,75.5 316.6,75.5 318.6,75.5 320.5,75.5 322.5,75.5 324.4,75.5 326.4,75.5 328.4,75.5 330.3,75.5 332.3,75.5 334.2,75.5 336.2,75.5 338.2,75.5 340.1,75.5 342.1,75.5 344.0,75.5 346.0,75.5 348.0,75.5 349.9,75.5 351.9,75.5 353.8,75.5 355.8,75.5 357.8,75.5 359.7,75.5 361.7,75.5 363.6,75.5 365.6,75.5 367.6,75.5 369.5,75.5 371.5,75.5 373.4,75.5 375.4,75.5 377.4,75.5 379.3,75.5 381.3,75.5 383.2,75.5 385.2,75.5 387.2,75.5 389.1,75.5 391.1,75.5 393.0,75.5 395.0,75.5"/></svg><small>PWM · -199 … 943</small><svg viewBox="0 0 400 88"><polyline fill="none" stroke="#9ba6ff" stroke-width="1.8" points="5.0,68.3 7.0,66.7 8.9,64.4 10.9,61.6 12.8,58.0 14.8,53.7 16.8,48.8 18.7,53.1 20.7,51.1 22.6,48.3 24.6,44.9 26.6,50.8 28.5,50.1 30.5,39.0 32.4,42.8 34.4,40.3 36.4,46.9 38.3,37.3 40.3,32.7 42.2,37.3 44.2,35.6 46.2,33.2 48.1,30.1 50.1,26.3 52.0,31.8 54.0,21.0 56.0,25.2 57.9,22.9 59.9,29.9 61.8,20.6 63.8,16.3 65.8,21.4 67.7,11.2 69.7,16.9 71.6,16.9 73.6,16.9 75.6,16.9 77.5,26.9 79.5,21.1 81.4,21.1 83.4,21.1 85.4,21.1 87.3,21.1 89.3,21.1 91.2,21.1 93.2,11.2 95.2,26.9 97.1,21.1 99.1,21.1 101.0,21.1 103.0,21.1 104.9,11.2 106.9,26.9 108.9,21.1 110.8,21.1 112.8,21.1 114.7,21.1 116.7,11.2 118.7,26.9 120.6,21.1 122.6,21.1 124.5,21.1 126.5,21.1 128.5,21.1 130.4,11.2 132.4,28.5 134.3,24.9 136.3,18.0 138.3,27.3 140.2,31.5 142.2,36.4 144.1,32.1 146.1,34.2 148.1,37.0 150.0,40.3 152.0,44.4 153.9,39.3 155.9,40.5 157.9,52.4 159.8,39.3 161.8,48.3 163.7,52.2 165.7,56.8 167.7,52.1 169.6,53.8 171.6,56.3 173.5,49.4 175.5,58.9 177.5,63.4 179.4,58.5 181.4,60.1 183.3,62.3 185.3,65.3 187.3,66.4 189.2,74.0 191.2,68.3 193.1,78.2 195.1,72.5 197.1,72.6 199.0,72.6 201.0,72.7 202.9,72.7 204.9,72.8 206.9,72.8 208.8,63.0 210.8,68.7 212.7,68.7 214.7,68.7 216.7,68.7 218.6,68.7 220.6,68.7 222.5,68.7 224.5,68.7 226.5,68.7 228.4,68.7 230.4,68.7 232.3,68.7 234.3,68.7 236.3,68.7 238.2,68.7 240.2,68.7 242.1,68.7 244.1,68.7 246.1,68.7 248.0,68.7 250.0,68.7 251.9,68.7 253.9,68.7 255.9,68.7 257.8,68.7 259.8,68.7 261.7,68.7 263.7,68.7 265.7,68.7 267.6,68.7 269.6,68.7 271.5,68.7 273.5,68.7 275.5,68.7 277.4,68.7 279.4,68.7 281.3,68.7 283.3,68.7 285.3,68.7 287.2,68.7 289.2,68.7 291.1,68.7 293.1,68.7 295.1,68.7 297.0,68.7 299.0,68.7 300.9,68.7 302.9,68.7 304.8,68.7 306.8,68.7 308.8,68.7 310.7,68.7 312.7,68.7 314.6,68.7 316.6,68.7 318.6,68.7 320.5,68.7 322.5,68.7 324.4,68.7 326.4,68.7 328.4,68.7 330.3,68.7 332.3,68.7 334.2,68.7 336.2,68.7 338.2,68.7 340.1,68.7 342.1,68.7 344.0,68.7 346.0,68.7 348.0,68.7 349.9,68.7 351.9,68.7 353.8,68.7 355.8,68.7 357.8,68.7 359.7,68.7 361.7,68.7 363.6,68.7 365.6,68.7 367.6,68.7 369.5,68.7 371.5,68.7 373.4,68.7 375.4,68.7 377.4,68.7 379.3,68.7 381.3,68.7 383.2,68.7 385.2,68.7 387.2,68.7 389.1,68.7 391.1,68.7 393.0,68.7 395.0,68.7"/><polyline fill="none" stroke="#6ee2cd" stroke-width="1.8" points="5.0,68.3 7.0,66.3 8.9,63.2 10.9,59.1 12.8,54.0 14.8,47.8 16.8,53.3 18.7,51.5 20.7,48.7 22.6,44.9 24.6,52.7 26.6,40.5 28.5,46.3 30.5,44.8 32.4,42.3 34.4,38.6 36.4,46.7 38.3,34.8 40.3,40.9 42.2,26.9 44.2,30.8 46.2,40.2 48.1,29.6 50.1,24.2 52.0,30.5 54.0,16.8 56.0,21.0 57.9,30.6 59.9,20.3 61.8,15.2 63.8,21.7 65.8,8.3 67.7,26.9 69.7,8.0 71.6,26.9 73.6,20.7 75.6,20.7 77.5,20.7 79.5,20.7 81.4,20.7 83.4,20.7 85.4,20.7 87.3,8.0 89.3,26.9 91.2,20.7 93.2,20.7 95.2,20.7 97.1,20.7 99.1,20.7 101.0,20.7 103.0,20.7 104.9,20.7 106.9,20.7 108.9,20.7 110.8,20.7 112.8,20.7 114.7,20.7 116.7,20.7 118.7,20.7 120.6,20.7 122.6,20.7 124.5,20.7 126.5,20.7 128.5,20.7 130.4,20.7 132.4,22.7 134.3,13.1 136.3,36.1 138.3,22.3 140.2,34.7 142.2,29.2 144.1,43.7 146.1,40.3 148.1,44.1 150.0,36.3 152.0,35.7 153.9,49.0 155.9,44.2 157.9,46.8 159.8,50.4 161.8,42.3 163.7,54.2 165.7,48.1 167.7,49.4 169.6,64.4 171.6,48.8 173.5,59.4 175.5,64.8 177.5,58.5 179.4,59.5 181.4,61.6 183.3,64.6 185.3,68.7 187.3,70.7 189.2,81.0 191.2,74.8 193.1,74.8 195.1,74.8 197.1,74.9 199.0,74.9 201.0,62.3 202.9,68.4 204.9,68.4 206.9,68.4 208.8,68.4 210.8,68.4 212.7,68.4 214.7,68.4 216.7,68.4 218.6,68.4 220.6,68.4 222.5,68.4 224.5,68.4 226.5,68.4 228.4,68.4 230.4,68.4 232.3,68.4 234.3,68.4 236.3,68.4 238.2,68.4 240.2,68.4 242.1,68.4 244.1,68.4 246.1,68.4 248.0,68.4 250.0,68.4 251.9,68.4 253.9,68.4 255.9,68.4 257.8,68.4 259.8,68.4 261.7,68.4 263.7,68.4 265.7,68.4 267.6,68.4 269.6,68.4 271.5,68.4 273.5,68.4 275.5,68.4 277.4,68.4 279.4,68.4 281.3,68.4 283.3,68.4 285.3,68.4 287.2,68.4 289.2,68.4 291.1,68.4 293.1,68.4 295.1,68.4 297.0,68.4 299.0,68.4 300.9,68.4 302.9,68.4 304.8,68.4 306.8,68.4 308.8,68.4 310.7,68.4 312.7,68.4 314.6,68.4 316.6,68.4 318.6,68.4 320.5,68.4 322.5,68.4 324.4,68.4 326.4,68.4 328.4,68.4 330.3,68.4 332.3,68.4 334.2,68.4 336.2,68.4 338.2,68.4 340.1,68.4 342.1,68.4 344.0,68.4 346.0,68.4 348.0,68.4 349.9,68.4 351.9,68.4 353.8,68.4 355.8,68.4 357.8,68.4 359.7,68.4 361.7,68.4 363.6,68.4 365.6,68.4 367.6,68.4 369.5,68.4 371.5,68.4 373.4,68.4 375.4,68.4 377.4,68.4 379.3,68.4 381.3,68.4 383.2,68.4 385.2,68.4 387.2,68.4 389.1,68.4 391.1,68.4 393.0,68.4 395.0,68.4"/></svg><small>Costo J · 0.0818 … 0.116</small><svg viewBox="0 0 400 88"><polyline fill="none" stroke="#6ee2cd" stroke-width="1.8" points="5.0,78.0 27.9,77.7 50.9,80.3 73.8,80.5 96.8,80.8 119.7,79.7 142.6,80.6 165.6,80.8 188.5,80.8 211.5,80.8 234.4,80.8 257.4,80.8 280.3,80.7 303.2,80.8 326.2,81.0 349.1,80.5 372.1,78.6 395.0,8.0"/></svg><table class="params"><tr><th>Parámetro</th><th>Inicial</th><th>Candidato</th></tr><tr><td>KP</td><td>65.0</td><td>101.2</td></tr><tr><td>KI</td><td>0.8</td><td>0.44</td></tr><tr><td>KD</td><td>90.0</td><td>97.495</td></tr></table><small>Inercia ×1.0 · recorrido 55% · costo 0.05546 → 0.05447</small><small>Inercia ×1.0 · recorrido 80% · costo 0.07078 → 0.06964</small></details>
+<fieldset class="controls" disabled>
+<h3>Movimiento</h3>
+<div class="row"><button data-cmd="cerrar">Cerrar lazo</button><button data-cmd="abrir">Abrir lazo</button></div>
+<form data-action="mover"><button type="button" data-flip-sign aria-label="Invertir signo de destino absoluto" title="Invertir signo">±</button><label>Destino absoluto · cuentas<input name="value" type="number" step="1" min="-2147483648" max="2147483647" required></label><button>Mover</button></form>
+<form data-action="relativo"><button type="button" data-flip-sign aria-label="Invertir signo de desplazamiento relativo" title="Invertir signo">±</button><label>Desplazamiento · cuentas<input type="number" name="value" step="1" required></label><label>Desde<select name="base"><option value="relativo">Posición medida X</option><option value="relativo_destino">Último destino</option></select></label><button>Mover relativo</button></form>
+<section><h3>Ensayos de referencia</h3><p data-field="pattern">—</p>
+<form data-action="ensayo"><label>Modo<select name="mode"><option>ESCALON</option><option>ALEATORIO</option><option>SENO</option></select></label>
+<label>Amplitud ±cuentas<input name="amplitude" type="number" min="1" step="1" value="100" required></label>
+<label>Intervalo · s<input data-modes="ESCALON ALEATORIO" name="interval" type="number" min="0.1" step="any" value="10" required></label>
+<label>Seno · Hz<input data-modes="SENO" name="frequency" type="number" min="0.000001" step="any" value="0.05" required></label>
+<label>Factor VEL seno<input data-modes="SENO" name="factor" type="number" min="0.000001" step="any" value="1" required></label>
+<label>Fase seno · grados<input data-modes="SENO" name="phase" type="number" step="any" min="-360" max="360" value="0" required></label>
+<label><input data-modes="SENO" name="auto_vel" type="checkbox" checked> Ajustar VEL para seno</label>
+<button>Iniciar ensayo</button><button value="ajustar_ensayo">Aplicar al ensayo activo</button></form><div class="group"><label><input type="checkbox" data-group> Incluir X en seno conjunto</label> <button type="button" data-start-group>Iniciar seno en ejes seleccionados</button> <span data-group-status role="status"></span></div><button data-cmd="normal">Finalizar ensayo · modo normal</button> <a data-csv hidden href="/api/X/escalon.csv">Descargar escalón CSV</a></section>
+<h3>Entradas y salidas</h3>
+<div class="io"><span data-input="1">ENT1 <b>—</b></span><span data-input="2">ENT2 <b>—</b></span><span data-input="3">ENT3 <b>—</b></span></div>
+<div class="output"><span data-output="1">SAL1 <b>—</b></span>
+<button data-cmd="encender" data-value="1" aria-label="Encender SAL1">Encender</button>
+<button data-cmd="apagar" data-value="1" aria-label="Apagar SAL1">Apagar</button></div><div class="output"><span data-output="2">SAL2 <b>—</b></span>
+<button data-cmd="encender" data-value="2" aria-label="Encender SAL2">Encender</button>
+<button data-cmd="apagar" data-value="2" aria-label="Apagar SAL2">Apagar</button></div><div class="output"><span data-output="3">SAL3 <b>—</b></span>
+<button data-cmd="encender" data-value="3" aria-label="Encender SAL3">Encender</button>
+<button data-cmd="apagar" data-value="3" aria-label="Apagar SAL3">Apagar</button></div>
+<p data-field="limits">—</p>
+<section><h3>Entonación</h3><p data-field="velocity">—</p>
+<form data-action="limites"><label>MINPOS · cuentas<input type="number" name="min" step="1" required></label><label>MAXPOS · cuentas<input type="number" name="max" step="1" required></label><button>Aplicar recorrido</button></form>
+<p data-field="bounds">—</p>
+<p data-field="param_status"></p>
+<table class="params"><thead><tr><th>Parámetro</th><th>Vigente en ESP32</th><th>Último enviado</th><th>Nuevo valor</th></tr></thead><tbody>
+<tr><th>KP<small></small></th><td data-active="KP">—</td><td data-sent="KP">—</td><td><form data-action="KP"><input aria-label="Nuevo KP" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>KI<small></small></th><td data-active="KI">—</td><td data-sent="KI">—</td><td><form data-action="KI"><input aria-label="Nuevo KI" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>KD<small></small></th><td data-active="KD">—</td><td data-sent="KD">—</td><td><form data-action="KD"><input aria-label="Nuevo KD" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>IL<small></small></th><td data-active="IL">—</td><td data-sent="IL">—</td><td><form data-action="IL"><input aria-label="Nuevo IL" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>UMAX<small>PWM</small></th><td data-active="UMAX">—</td><td data-sent="UMAX">—</td><td><form data-action="UMAX"><input aria-label="Nuevo UMAX" name="value" type="number" step="1" min="0" max="65535" required><button>Enviar</button></form></td></tr><tr><th>ACEL<small>cuentas/muestra²</small></th><td data-active="ACEL">—</td><td data-sent="ACEL">—</td><td><form data-action="ACEL"><input aria-label="Nuevo ACEL" name="value" type="number" step="any" min="1e-12"  required><button>Enviar</button></form></td></tr><tr><th>VEL<small>cuentas/muestra</small></th><td data-active="VEL">—</td><td data-sent="VEL">—</td><td><form data-action="VEL"><input aria-label="Nuevo VEL" name="value" type="number" step="any" min="1e-12"  required><button>Enviar</button></form></td></tr><tr><th>VELSEG<small>cuentas/muestra</small></th><td data-active="VELSEG">—</td><td data-sent="VELSEG">—</td><td><form data-action="VELSEG"><input aria-label="Nuevo VELSEG" name="value" type="number" step="any"   required><button>Enviar</button></form></td></tr><tr><th>RANGO<small>cuentas</small></th><td data-active="RANGO">—</td><td data-sent="RANGO">—</td><td><form data-action="RANGO"><input aria-label="Nuevo RANGO" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>MAGNITUD<small></small></th><td data-active="MAGNITUD">—</td><td data-sent="MAGNITUD">—</td><td><form data-action="MAGNITUD"><input aria-label="Nuevo MAGNITUD" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>Zona muerta<small>cuentas</small></th><td data-active="ZONA">—</td><td data-sent="ZONA">—</td><td><form data-action="ZONA"><input aria-label="Nuevo ZONA" name="value" type="number" step="1" min="0" max="2147483647" required><button>Enviar</button></form></td></tr><tr><th>ERRORMAX<small>cuentas</small></th><td data-active="ERRORPARAR">—</td><td data-sent="ERRORPARAR">—</td><td><form data-action="ERRORPARAR"><input aria-label="Nuevo ERRORPARAR" name="value" type="number" step="1" min="0" max="2147483647" required><button>Enviar</button></form></td></tr>
+
+<tr><th>UMIN<small>PWM mínimo (−UMAX)</small></th><td data-active="UMIN">—</td><td data-sent="UMIN">—</td><td>Solo lectura</td></tr>
+<tr><th>MINPOS<small>Destino mínimo · cuentas</small></th><td data-active="MINPOS">—</td><td data-sent="MINPOS">—</td><td><form data-action="MINPOS"><input aria-label="Nuevo MINPOS" name="value" type="number" step="1" min="-2147483648" max="2147483647" required><button>Enviar</button></form></td></tr>
+<tr><th>MAXPOS<small>Destino máximo · cuentas</small></th><td data-active="MAXPOS">—</td><td data-sent="MAXPOS">—</td><td><form data-action="MAXPOS"><input aria-label="Nuevo MAXPOS" name="value" type="number" step="1" min="-2147483648" max="2147483647" required><button>Enviar</button></form></td></tr>
+<tr><th>EMAX<small>Saturación del error PID</small></th><td data-active="EMAX">—</td><td data-sent="EMAX">—</td><td>Solo lectura</td></tr>
+<tr><th>EMIN<small>Tolerancia de trayectoria</small></th><td data-active="EMIN">—</td><td data-sent="EMIN">—</td><td>Solo lectura</td></tr>
+<tr><th>HAB<small>Bits de lazo e integral</small></th><td data-active="HAB">—</td><td data-sent="HAB">—</td><td>Solo lectura</td></tr>
+</tbody></table><button type="button" data-export>Exportar parámetros de X (.json)</button> <span data-export-status role="status"></span></section>
+<section><h3>Búsqueda de inicio</h3>
+<p data-field="home">—</p><p data-field="home_phase">—</p>
+<label>Modo de búsqueda<select data-home-mode>
+<option value="auto">Automático según firmware</option>
+<option value="legacy">Legacy (OG) · paro desde Flask</option>
+<option value="protected">Mejorado · paro en el ESP32</option>
+</select></label>
+<form data-action="inicio"><label>Fuente<select name="value">
+<option value="0">Predeterminada</option><option value="1">ENT1</option><option value="2">ENT2</option><option value="3">ENT3</option><option value="4">Índice Z</option>
+</select></label><button>Armar solo captura manual</button></form><p>Para capturar manualmente, arma el sensor y usa Mover o Mover relativo. En Legacy, Flask ordena el paro al leer la marca. En Mejorado, el ESP32 corta el PWM al capturarla.</p>
+<form data-action="inicio_auto">
+<label>Paso con signo · cuentas<input name="step" type="number" step="1" required></label>
+<label>Recorrido máximo con signo · cuentas<input name="travel" type="number" step="1" required></label>
+
+<label>Offset desde la marca · cuentas<input name="offset" type="number" step="1" value="-120"></label>
+<label>Tolerancia · cuentas<input name="tolerance" type="number" step="1" min="0" value="0" required></label>
+<label>Tiempo máximo · s<input name="timeout" type="number" step="any" min="1" max="3600" value="60" required></label>
+<button value="inicio_marca">Buscar inicio en la marca</button>
+<button value="inicio_offset">Buscar inicio con offset</button>
+<p>El recorrido se mide desde la posición inicial y lleva el mismo signo que el paso. El offset se suma a la marca solo al buscar con offset. Ambas búsquedas automáticas terminan con referencia cero y lazo cerrado.</p></form><button data-cmd="cancelar">Cancelar búsqueda</button></section>
+<section><h3>Mando manual y seguimiento</h3><form data-action="manual"><button type="button" data-flip-sign aria-label="Invertir signo de PWM manual" title="Invertir signo">±</button><label>PWM manual · entero de −65535 a +65535<input type="number" name="value" min="-65535" max="65535" step="1" required></label><button>Aplicar PWM</button></form><p>Aplicar PWM abre el lazo. El controlador limita la magnitud a UMAX.</p>
+<form data-action="seguir_con_velocidad"><button type="button" data-flip-sign aria-label="Invertir signo de VELSEG">±</button><label>Velocidad de seguimiento (VELSEG) · cuentas/muestra<input type="number" name="value" step="any" required></label><button>Activar seguimiento</button></form><button data-cmd="dejar_seguir">Quitar seguimiento</button></section>
+<button class="reset" data-cmd="restablecer">Restablecer eje…</button>
+</fieldset></article>
+<article data-axis="Y" data-address="23" data-url="/api/Y">
+<div class="heading"><h2>Eje Y</h2><span>RTU 23 · Nuevo</span></div>
+<p class="status" role="status">Conectando…</p>
+<div class="numbers">
+<div><small>Posición X</small><b data-field="x">—</b></div>
+<div><small>Referencia XT</small><b data-field="xt">—</b></div>
+<div><small>Mando U</small><b data-field="u">—</b></div>
+<div><small>Destino solicitado</small><b data-field="target">—</b></div></div>
+<div class="legend"><span>● Posición</span><span>● Trayectoria</span><small>Últimos 60 s · cuentas</small></div>
+<canvas aria-label="Historial de posición y trayectoria"></canvas>
+<p class="telemetry" data-field="mode">—</p>
+<p class="feedback" role="status"></p>
+<details class="tune"><summary>Autotuning PID · Y</summary>
+<p>Ejemplo precalculado en el simulador DC. La optimización interactiva se ejecuta en Flask.</p>
+<h3>Conservar ajuste original</h3><p>17 propuestas · Última validación a 75% del recorrido · inercia ×1.2</p>
+<small>Posición en cuentas · propuesta en verde, original en azul y trayectoria en naranja</small><small>X · 0 … 301</small><svg viewBox="0 0 400 88"><polyline fill="none" stroke="#9ba6ff" stroke-width="1.8" points="5.0,81.0 7.0,81.0 8.9,81.0 10.9,81.0 12.8,80.8 14.8,80.8 16.8,80.8 18.7,80.8 20.7,80.5 22.6,80.3 24.6,80.0 26.6,79.5 28.5,79.3 30.5,78.8 32.4,78.3 34.4,77.8 36.4,77.4 38.3,76.9 40.3,76.1 42.2,75.4 44.2,74.9 46.2,74.0 48.1,73.2 50.1,72.5 52.0,71.8 54.0,70.8 56.0,69.8 57.9,68.9 59.9,67.9 61.8,66.9 63.8,65.7 65.8,64.8 67.7,63.5 69.7,62.3 71.6,61.1 73.6,59.9 75.6,58.7 77.5,57.5 79.5,56.3 81.4,54.8 83.4,53.6 85.4,52.4 87.3,51.2 89.3,50.0 91.2,48.7 93.2,47.5 95.2,46.3 97.1,45.1 99.1,43.9 101.0,42.7 103.0,41.7 104.9,40.3 106.9,39.0 108.9,37.8 110.8,36.6 112.8,35.6 114.7,34.2 116.7,33.0 118.7,31.8 120.6,30.6 122.6,29.3 124.5,28.1 126.5,27.2 128.5,25.9 130.4,24.7 132.4,23.5 134.3,22.3 136.3,21.3 138.3,20.1 140.2,19.2 142.2,18.4 144.1,17.5 146.1,16.5 148.1,15.8 150.0,15.0 152.0,14.3 153.9,13.8 155.9,13.1 157.9,12.4 159.8,11.9 161.8,11.4 163.7,10.9 165.7,10.4 167.7,10.2 169.6,9.7 171.6,9.2 173.5,9.0 175.5,8.7 177.5,8.5 179.4,8.5 181.4,8.2 183.3,8.2 185.3,8.0 187.3,8.0 189.2,8.0 191.2,8.0 193.1,8.0 195.1,8.0 197.1,8.0 199.0,8.0 201.0,8.0 202.9,8.0 204.9,8.2 206.9,8.2 208.8,8.2 210.8,8.2 212.7,8.2 214.7,8.2 216.7,8.2 218.6,8.2 220.6,8.2 222.5,8.2 224.5,8.2 226.5,8.2 228.4,8.2 230.4,8.2 232.3,8.2 234.3,8.2 236.3,8.2 238.2,8.2 240.2,8.2 242.1,8.2 244.1,8.2 246.1,8.2 248.0,8.2 250.0,8.2 251.9,8.2 253.9,8.2 255.9,8.2 257.8,8.2 259.8,8.2 261.7,8.2 263.7,8.2 265.7,8.2 267.6,8.2 269.6,8.2 271.5,8.2 273.5,8.2 275.5,8.2 277.4,8.2 279.4,8.2 281.3,8.2 283.3,8.2 285.3,8.2 287.2,8.2 289.2,8.2 291.1,8.2 293.1,8.2 295.1,8.2 297.0,8.2 299.0,8.2 300.9,8.2 302.9,8.2 304.8,8.2 306.8,8.2 308.8,8.2 310.7,8.2 312.7,8.2 314.6,8.2 316.6,8.2 318.6,8.2 320.5,8.2 322.5,8.2 324.4,8.2 326.4,8.2 328.4,8.2 330.3,8.2 332.3,8.2 334.2,8.2 336.2,8.2 338.2,8.2 340.1,8.2 342.1,8.2 344.0,8.2 346.0,8.2 348.0,8.2 349.9,8.2 351.9,8.2 353.8,8.2 355.8,8.2 357.8,8.2 359.7,8.2 361.7,8.2 363.6,8.2 365.6,8.2 367.6,8.2 369.5,8.2 371.5,8.2 373.4,8.2 375.4,8.2 377.4,8.2 379.3,8.2 381.3,8.2 383.2,8.2 385.2,8.2 387.2,8.2 389.1,8.2 391.1,8.2 393.0,8.2 395.0,8.2"/><polyline fill="none" stroke="#6ee2cd" stroke-width="1.8" points="5.0,81.0 7.0,81.0 8.9,81.0 10.9,81.0 12.8,81.0 14.8,80.8 16.8,80.8 18.7,80.5 20.7,80.3 22.6,80.0 24.6,79.5 26.6,79.3 28.5,78.8 30.5,78.3 32.4,78.1 34.4,77.4 36.4,76.9 38.3,76.1 40.3,75.7 42.2,74.9 44.2,74.2 46.2,73.5 48.1,72.5 50.1,71.8 52.0,70.8 54.0,70.1 56.0,69.1 57.9,68.1 59.9,66.9 61.8,66.0 63.8,64.8 65.8,63.8 67.7,62.6 69.7,61.4 71.6,60.1 73.6,58.7 75.6,57.5 77.5,56.3 79.5,55.0 81.4,53.8 83.4,52.6 85.4,51.4 87.3,50.2 89.3,49.0 91.2,47.8 93.2,46.6 95.2,45.3 97.1,44.1 99.1,42.9 101.0,41.7 103.0,40.5 104.9,39.3 106.9,38.1 108.9,36.9 110.8,35.6 112.8,34.4 114.7,33.2 116.7,32.0 118.7,30.8 120.6,29.6 122.6,28.4 124.5,27.2 126.5,25.9 128.5,25.0 130.4,23.8 132.4,22.6 134.3,21.3 136.3,20.4 138.3,19.4 140.2,18.4 142.2,17.7 144.1,16.7 146.1,16.0 148.1,15.3 150.0,14.5 152.0,13.8 153.9,13.1 155.9,12.6 157.9,12.1 159.8,11.4 161.8,10.9 163.7,10.4 165.7,10.2 167.7,9.7 169.6,9.5 171.6,9.2 173.5,9.0 175.5,8.5 177.5,8.5 179.4,8.2 181.4,8.2 183.3,8.0 185.3,8.0 187.3,8.0 189.2,8.0 191.2,8.0 193.1,8.0 195.1,8.0 197.1,8.0 199.0,8.2 201.0,8.2 202.9,8.2 204.9,8.2 206.9,8.2 208.8,8.5 210.8,8.5 212.7,8.5 214.7,8.5 216.7,8.5 218.6,8.2 220.6,8.2 222.5,8.2 224.5,8.2 226.5,8.2 228.4,8.2 230.4,8.0 232.3,8.0 234.3,8.0 236.3,8.0 238.2,8.2 240.2,8.2 242.1,8.2 244.1,8.2 246.1,8.2 248.0,8.2 250.0,8.2 251.9,8.2 253.9,8.2 255.9,8.2 257.8,8.5 259.8,8.5 261.7,8.5 263.7,8.5 265.7,8.2 267.6,8.2 269.6,8.2 271.5,8.2 273.5,8.2 275.5,8.2 277.4,8.2 279.4,8.2 281.3,8.0 283.3,8.0 285.3,8.0 287.2,8.0 289.2,8.2 291.1,8.2 293.1,8.2 295.1,8.2 297.0,8.2 299.0,8.2 300.9,8.2 302.9,8.5 304.8,8.5 306.8,8.5 308.8,8.5 310.7,8.2 312.7,8.2 314.6,8.2 316.6,8.2 318.6,8.2 320.5,8.2 322.5,8.2 324.4,8.2 326.4,8.2 328.4,8.2 330.3,8.2 332.3,8.2 334.2,8.2 336.2,8.2 338.2,8.0 340.1,8.0 342.1,8.0 344.0,8.0 346.0,8.2 348.0,8.2 349.9,8.2 351.9,8.2 353.8,8.2 355.8,8.5 357.8,8.5 359.7,8.5 361.7,8.5 363.6,8.5 365.6,8.2 367.6,8.2 369.5,8.2 371.5,8.2 373.4,8.2 375.4,8.0 377.4,8.0 379.3,8.0 381.3,8.0 383.2,8.0 385.2,8.2 387.2,8.2 389.1,8.2 391.1,8.2 393.0,8.5 395.0,8.5"/><polyline fill="none" stroke="#ffbe68" stroke-width="1.8" points="5.0,81.0 7.0,81.0 8.9,80.9 10.9,80.8 12.8,80.6 14.8,80.4 16.8,80.2 18.7,79.9 20.7,79.6 22.6,79.3 24.6,78.9 26.6,78.4 28.5,78.0 30.5,77.5 32.4,76.9 34.4,76.3 36.4,75.7 38.3,75.1 40.3,74.4 42.2,73.6 44.2,72.9 46.2,72.0 48.1,71.2 50.1,70.3 52.0,69.4 54.0,68.4 56.0,67.4 57.9,66.3 59.9,65.2 61.8,64.1 63.8,63.0 65.8,61.8 67.7,60.5 69.7,59.3 71.6,58.1 73.6,56.9 75.6,55.7 77.5,54.5 79.5,53.3 81.4,52.1 83.4,50.8 85.4,49.6 87.3,48.4 89.3,47.2 91.2,46.0 93.2,44.8 95.2,43.6 97.1,42.4 99.1,41.1 101.0,39.9 103.0,38.7 104.9,37.5 106.9,36.3 108.9,35.1 110.8,33.9 112.8,32.7 114.7,31.4 116.7,30.2 118.7,29.0 120.6,27.8 122.6,26.6 124.5,25.4 126.5,24.3 128.5,23.2 130.4,22.1 132.4,21.1 134.3,20.1 136.3,19.2 138.3,18.3 140.2,17.4 142.2,16.6 144.1,15.8 146.1,15.1 148.1,14.4 150.0,13.7 152.0,13.1 153.9,12.5 155.9,11.9 157.9,11.4 159.8,10.9 161.8,10.5 163.7,10.1 165.7,9.7 167.7,9.4 169.6,9.1 171.6,8.9 173.5,8.7 175.5,8.5 177.5,8.4 179.4,8.2 181.4,8.2 183.3,8.2 185.3,8.2 187.3,8.2 189.2,8.2 191.2,8.2 193.1,8.2 195.1,8.2 197.1,8.2 199.0,8.2 201.0,8.2 202.9,8.2 204.9,8.2 206.9,8.2 208.8,8.2 210.8,8.2 212.7,8.2 214.7,8.2 216.7,8.2 218.6,8.2 220.6,8.2 222.5,8.2 224.5,8.2 226.5,8.2 228.4,8.2 230.4,8.2 232.3,8.2 234.3,8.2 236.3,8.2 238.2,8.2 240.2,8.2 242.1,8.2 244.1,8.2 246.1,8.2 248.0,8.2 250.0,8.2 251.9,8.2 253.9,8.2 255.9,8.2 257.8,8.2 259.8,8.2 261.7,8.2 263.7,8.2 265.7,8.2 267.6,8.2 269.6,8.2 271.5,8.2 273.5,8.2 275.5,8.2 277.4,8.2 279.4,8.2 281.3,8.2 283.3,8.2 285.3,8.2 287.2,8.2 289.2,8.2 291.1,8.2 293.1,8.2 295.1,8.2 297.0,8.2 299.0,8.2 300.9,8.2 302.9,8.2 304.8,8.2 306.8,8.2 308.8,8.2 310.7,8.2 312.7,8.2 314.6,8.2 316.6,8.2 318.6,8.2 320.5,8.2 322.5,8.2 324.4,8.2 326.4,8.2 328.4,8.2 330.3,8.2 332.3,8.2 334.2,8.2 336.2,8.2 338.2,8.2 340.1,8.2 342.1,8.2 344.0,8.2 346.0,8.2 348.0,8.2 349.9,8.2 351.9,8.2 353.8,8.2 355.8,8.2 357.8,8.2 359.7,8.2 361.7,8.2 363.6,8.2 365.6,8.2 367.6,8.2 369.5,8.2 371.5,8.2 373.4,8.2 375.4,8.2 377.4,8.2 379.3,8.2 381.3,8.2 383.2,8.2 385.2,8.2 387.2,8.2 389.1,8.2 391.1,8.2 393.0,8.2 395.0,8.2"/></svg><small>Error XT − X · -1 … 12.4</small><svg viewBox="0 0 400 88"><polyline fill="none" stroke="#9ba6ff" stroke-width="1.8" points="5.0,75.5 7.0,74.7 8.9,72.9 10.9,70.3 12.8,72.3 14.8,67.9 16.8,62.6 18.7,56.5 20.7,55.0 22.6,52.6 24.6,49.3 26.6,50.6 28.5,45.6 30.5,45.2 32.4,43.8 34.4,41.7 36.4,38.6 38.3,34.7 40.3,35.3 42.2,35.1 44.2,28.5 46.2,32.0 48.1,29.2 50.1,25.5 52.0,20.9 54.0,20.9 56.0,20.0 57.9,18.3 59.9,15.6 61.8,12.2 63.8,13.2 65.8,8.0 67.7,8.0 69.7,8.0 71.6,8.0 73.6,8.0 75.6,8.0 77.5,8.0 79.5,8.0 81.4,13.5 83.4,13.5 85.4,13.5 87.3,13.5 89.3,13.5 91.2,13.5 93.2,13.5 95.2,13.5 97.1,13.5 99.1,13.5 101.0,13.5 103.0,8.0 104.9,13.5 106.9,13.5 108.9,13.5 110.8,13.5 112.8,8.0 114.7,13.5 116.7,13.5 118.7,13.5 120.6,13.5 122.6,13.5 124.5,14.3 126.5,10.6 128.5,13.2 130.4,16.7 132.4,21.1 134.3,26.4 136.3,27.0 138.3,34.0 140.2,36.4 142.2,34.2 144.1,38.4 146.1,43.4 148.1,43.8 150.0,45.2 152.0,47.3 153.9,44.9 155.9,48.9 157.9,53.7 159.8,53.9 161.8,55.0 163.7,57.0 165.7,59.8 167.7,58.1 169.6,62.6 171.6,68.1 173.5,69.0 175.5,70.7 177.5,73.4 179.4,70.1 181.4,75.5 183.3,75.5 185.3,81.0 187.3,81.0 189.2,81.0 191.2,81.0 193.1,81.0 195.1,81.0 197.1,81.0 199.0,81.0 201.0,81.0 202.9,81.0 204.9,75.5 206.9,75.5 208.8,75.5 210.8,75.5 212.7,75.5 214.7,75.5 216.7,75.5 218.6,75.5 220.6,75.5 222.5,75.5 224.5,75.5 226.5,75.5 228.4,75.5 230.4,75.5 232.3,75.5 234.3,75.5 236.3,75.5 238.2,75.5 240.2,75.5 242.1,75.5 244.1,75.5 246.1,75.5 248.0,75.5 250.0,75.5 251.9,75.5 253.9,75.5 255.9,75.5 257.8,75.5 259.8,75.5 261.7,75.5 263.7,75.5 265.7,75.5 267.6,75.5 269.6,75.5 271.5,75.5 273.5,75.5 275.5,75.5 277.4,75.5 279.4,75.5 281.3,75.5 283.3,75.5 285.3,75.5 287.2,75.5 289.2,75.5 291.1,75.5 293.1,75.5 295.1,75.5 297.0,75.5 299.0,75.5 300.9,75.5 302.9,75.5 304.8,75.5 306.8,75.5 308.8,75.5 310.7,75.5 312.7,75.5 314.6,75.5 316.6,75.5 318.6,75.5 320.5,75.5 322.5,75.5 324.4,75.5 326.4,75.5 328.4,75.5 330.3,75.5 332.3,75.5 334.2,75.5 336.2,75.5 338.2,75.5 340.1,75.5 342.1,75.5 344.0,75.5 346.0,75.5 348.0,75.5 349.9,75.5 351.9,75.5 353.8,75.5 355.8,75.5 357.8,75.5 359.7,75.5 361.7,75.5 363.6,75.5 365.6,75.5 367.6,75.5 369.5,75.5 371.5,75.5 373.4,75.5 375.4,75.5 377.4,75.5 379.3,75.5 381.3,75.5 383.2,75.5 385.2,75.5 387.2,75.5 389.1,75.5 391.1,75.5 393.0,75.5 395.0,75.5"/><polyline fill="none" stroke="#6ee2cd" stroke-width="1.8" points="5.0,75.5 7.0,74.7 8.9,72.9 10.9,70.3 12.8,66.8 14.8,67.9 16.8,62.6 18.7,62.0 20.7,60.5 22.6,58.1 24.6,60.2 26.6,56.1 28.5,56.5 30.5,56.1 32.4,49.3 34.4,52.6 36.4,49.5 38.3,51.1 40.3,46.2 42.2,46.0 44.2,44.9 46.2,43.0 48.1,45.6 50.1,41.9 52.0,42.8 54.0,37.3 56.0,36.4 57.9,34.7 59.9,37.5 61.8,34.0 63.8,35.1 65.8,29.9 67.7,29.9 69.7,29.9 71.6,29.9 73.6,35.3 75.6,35.3 77.5,35.3 79.5,35.3 81.4,35.3 83.4,35.3 85.4,35.3 87.3,35.3 89.3,35.3 91.2,35.3 93.2,35.3 95.2,35.3 97.1,35.3 99.1,35.3 101.0,35.3 103.0,35.3 104.9,35.3 106.9,35.3 108.9,35.3 110.8,35.3 112.8,35.3 114.7,35.3 116.7,35.3 118.7,35.3 120.6,35.3 122.6,35.3 124.5,36.2 126.5,37.9 128.5,35.1 130.4,38.6 132.4,43.0 134.3,48.2 136.3,48.9 138.3,50.4 140.2,52.8 142.2,50.6 144.1,54.8 146.1,54.3 148.1,54.8 150.0,56.1 152.0,58.3 153.9,61.3 155.9,59.8 157.9,59.1 159.8,64.8 161.8,65.9 163.7,67.9 165.7,65.3 167.7,69.0 169.6,68.1 171.6,68.1 173.5,69.0 175.5,76.2 177.5,73.4 179.4,75.5 181.4,75.5 183.3,81.0 185.3,81.0 187.3,81.0 189.2,81.0 191.2,81.0 193.1,81.0 195.1,81.0 197.1,81.0 199.0,75.5 201.0,75.5 202.9,75.5 204.9,75.5 206.9,75.5 208.8,70.1 210.8,70.1 212.7,70.1 214.7,70.1 216.7,70.1 218.6,75.5 220.6,75.5 222.5,75.5 224.5,75.5 226.5,75.5 228.4,75.5 230.4,81.0 232.3,81.0 234.3,81.0 236.3,81.0 238.2,75.5 240.2,75.5 242.1,75.5 244.1,75.5 246.1,75.5 248.0,75.5 250.0,75.5 251.9,75.5 253.9,75.5 255.9,75.5 257.8,70.1 259.8,70.1 261.7,70.1 263.7,70.1 265.7,75.5 267.6,75.5 269.6,75.5 271.5,75.5 273.5,75.5 275.5,75.5 277.4,75.5 279.4,75.5 281.3,81.0 283.3,81.0 285.3,81.0 287.2,81.0 289.2,75.5 291.1,75.5 293.1,75.5 295.1,75.5 297.0,75.5 299.0,75.5 300.9,75.5 302.9,70.1 304.8,70.1 306.8,70.1 308.8,70.1 310.7,75.5 312.7,75.5 314.6,75.5 316.6,75.5 318.6,75.5 320.5,75.5 322.5,75.5 324.4,75.5 326.4,75.5 328.4,75.5 330.3,75.5 332.3,75.5 334.2,75.5 336.2,75.5 338.2,81.0 340.1,81.0 342.1,81.0 344.0,81.0 346.0,75.5 348.0,75.5 349.9,75.5 351.9,75.5 353.8,75.5 355.8,70.1 357.8,70.1 359.7,70.1 361.7,70.1 363.6,70.1 365.6,75.5 367.6,75.5 369.5,75.5 371.5,75.5 373.4,75.5 375.4,81.0 377.4,81.0 379.3,81.0 381.3,81.0 383.2,81.0 385.2,75.5 387.2,75.5 389.1,75.5 391.1,75.5 393.0,70.1 395.0,70.1"/></svg><small>PWM · -200 … 939</small><svg viewBox="0 0 400 88"><polyline fill="none" stroke="#9ba6ff" stroke-width="1.8" points="5.0,68.2 7.0,66.6 8.9,64.3 10.9,61.5 12.8,67.8 14.8,57.7 16.8,52.9 18.7,47.2 20.7,50.9 22.6,48.2 24.6,44.7 26.6,50.6 28.5,40.0 30.5,44.6 32.4,42.7 34.4,40.1 36.4,36.8 38.3,32.9 40.3,38.3 42.2,37.2 44.2,25.5 46.2,38.8 48.1,29.9 50.1,26.1 52.0,21.7 54.0,26.5 56.0,25.0 57.9,22.7 59.9,19.8 61.8,16.2 63.8,21.8 65.8,11.2 67.7,16.7 69.7,16.7 71.6,16.7 73.6,16.7 75.6,16.7 77.5,16.7 79.5,16.7 81.4,26.7 83.4,20.9 85.4,20.9 87.3,20.9 89.3,20.9 91.2,20.9 93.2,20.9 95.2,20.9 97.1,20.9 99.1,20.9 101.0,20.9 103.0,10.9 104.9,26.7 106.9,20.9 108.9,20.9 110.8,20.9 112.8,10.9 114.7,26.7 116.7,20.9 118.7,20.9 120.6,20.9 122.6,20.9 124.5,22.5 126.5,14.8 128.5,23.5 130.4,27.1 132.4,31.3 134.3,36.3 136.3,31.9 138.3,44.0 140.2,40.9 142.2,34.4 144.1,44.3 146.1,49.0 148.1,44.5 150.0,46.5 152.0,49.0 153.9,42.4 155.9,52.0 157.9,56.6 159.8,52.0 161.8,53.7 163.7,56.1 165.7,59.2 167.7,53.1 169.6,63.2 171.6,68.2 173.5,64.1 175.5,66.4 177.5,69.3 179.4,60.6 181.4,73.9 183.3,68.2 185.3,78.1 187.3,72.4 189.2,72.5 191.2,72.5 193.1,72.6 195.1,72.6 197.1,72.7 199.0,72.7 201.0,72.8 202.9,72.9 204.9,62.9 206.9,68.6 208.8,68.6 210.8,68.6 212.7,68.6 214.7,68.6 216.7,68.6 218.6,68.6 220.6,68.6 222.5,68.6 224.5,68.6 226.5,68.6 228.4,68.6 230.4,68.6 232.3,68.6 234.3,68.6 236.3,68.6 238.2,68.6 240.2,68.6 242.1,68.6 244.1,68.6 246.1,68.6 248.0,68.6 250.0,68.6 251.9,68.6 253.9,68.6 255.9,68.6 257.8,68.6 259.8,68.6 261.7,68.6 263.7,68.6 265.7,68.6 267.6,68.6 269.6,68.6 271.5,68.6 273.5,68.6 275.5,68.6 277.4,68.6 279.4,68.6 281.3,68.6 283.3,68.6 285.3,68.6 287.2,68.6 289.2,68.6 291.1,68.6 293.1,68.6 295.1,68.6 297.0,68.6 299.0,68.6 300.9,68.6 302.9,68.6 304.8,68.6 306.8,68.6 308.8,68.6 310.7,68.6 312.7,68.6 314.6,68.6 316.6,68.6 318.6,68.6 320.5,68.6 322.5,68.6 324.4,68.6 326.4,68.6 328.4,68.6 330.3,68.6 332.3,68.6 334.2,68.6 336.2,68.6 338.2,68.6 340.1,68.6 342.1,68.6 344.0,68.6 346.0,68.6 348.0,68.6 349.9,68.6 351.9,68.6 353.8,68.6 355.8,68.6 357.8,68.6 359.7,68.6 361.7,68.6 363.6,68.6 365.6,68.6 367.6,68.6 369.5,68.6 371.5,68.6 373.4,68.6 375.4,68.6 377.4,68.6 379.3,68.6 381.3,68.6 383.2,68.6 385.2,68.6 387.2,68.6 389.1,68.6 391.1,68.6 393.0,68.6 395.0,68.6"/><polyline fill="none" stroke="#6ee2cd" stroke-width="1.8" points="5.0,68.2 7.0,66.2 8.9,63.1 10.9,59.0 12.8,53.8 14.8,60.4 16.8,46.9 18.7,51.4 20.7,48.6 22.6,44.7 24.6,52.5 26.6,40.4 28.5,46.1 30.5,44.6 32.4,29.3 34.4,44.7 36.4,33.8 38.3,40.9 40.3,27.9 42.2,32.9 44.2,30.6 46.2,27.3 48.1,35.7 50.1,24.0 52.0,30.3 54.0,16.6 56.0,20.8 57.9,17.7 59.9,26.3 61.8,14.9 63.8,21.5 65.8,8.0 67.7,14.0 69.7,14.0 71.6,14.0 73.6,26.7 75.6,20.5 77.5,20.5 79.5,20.5 81.4,20.5 83.4,20.5 85.4,20.5 87.3,20.5 89.3,20.5 91.2,20.5 93.2,20.5 95.2,20.5 97.1,20.5 99.1,20.5 101.0,20.5 103.0,20.5 104.9,20.5 106.9,20.5 108.9,20.5 110.8,20.5 112.8,20.5 114.7,20.5 116.7,20.5 118.7,20.5 120.6,20.5 122.6,20.5 124.5,22.5 126.5,25.6 128.5,17.0 130.4,28.4 132.4,34.5 134.3,41.8 136.3,37.3 138.3,40.1 140.2,44.0 142.2,36.1 144.1,48.3 146.1,42.5 148.1,44.1 150.0,46.6 152.0,50.2 153.9,54.9 155.9,47.8 157.9,48.0 159.8,62.0 161.8,58.1 163.7,61.4 165.7,53.0 167.7,64.7 169.6,58.4 171.6,59.4 173.5,61.5 175.5,77.2 177.5,62.3 179.4,70.6 181.4,68.2 183.3,80.9 185.3,74.7 187.3,74.7 189.2,74.7 191.2,74.8 193.1,74.8 195.1,74.8 197.1,74.8 199.0,62.2 201.0,68.4 202.9,68.4 204.9,68.4 206.9,68.4 208.8,55.7 210.8,61.9 212.7,61.9 214.7,61.8 216.7,61.8 218.6,74.5 220.6,68.2 222.5,68.2 224.5,68.2 226.5,68.2 228.4,68.2 230.4,81.0 232.3,74.8 234.3,74.8 236.3,74.8 238.2,62.2 240.2,68.4 242.1,68.4 244.1,68.4 246.1,68.4 248.0,68.4 250.0,68.4 251.9,68.4 253.9,68.4 255.9,68.4 257.8,55.6 259.8,61.9 261.7,61.8 263.7,61.8 265.7,74.5 267.6,68.2 269.6,68.2 271.5,68.2 273.5,68.2 275.5,68.2 277.4,68.2 279.4,68.2 281.3,81.0 283.3,74.8 285.3,74.8 287.2,74.8 289.2,62.2 291.1,68.4 293.1,68.4 295.1,68.4 297.0,68.4 299.0,68.4 300.9,68.4 302.9,55.6 304.8,61.9 306.8,61.8 308.8,61.8 310.7,74.5 312.7,68.2 314.6,68.2 316.6,68.2 318.6,68.2 320.5,68.2 322.5,68.2 324.4,68.2 326.4,68.2 328.4,68.2 330.3,68.2 332.3,68.2 334.2,68.2 336.2,68.2 338.2,81.0 340.1,74.8 342.1,74.8 344.0,74.8 346.0,62.2 348.0,68.4 349.9,68.4 351.9,68.4 353.8,68.4 355.8,55.6 357.8,61.9 359.7,61.8 361.7,61.8 363.6,61.8 365.6,74.5 367.6,68.2 369.5,68.2 371.5,68.2 373.4,68.2 375.4,81.0 377.4,74.7 379.3,74.8 381.3,74.8 383.2,74.8 385.2,62.2 387.2,68.4 389.1,68.4 391.1,68.4 393.0,55.6 395.0,61.9"/></svg><small>Costo J · 0.0818 … 0.116</small><svg viewBox="0 0 400 88"><polyline fill="none" stroke="#6ee2cd" stroke-width="1.8" points="5.0,78.0 27.9,77.7 50.9,80.3 73.8,80.5 96.8,80.8 119.7,79.7 142.6,80.6 165.6,80.8 188.5,80.8 211.5,80.8 234.4,80.8 257.4,80.8 280.3,80.7 303.2,80.8 326.2,81.0 349.1,80.5 372.1,78.6 395.0,8.0"/></svg><table class="params"><tr><th>Parámetro</th><th>Inicial</th><th>Candidato</th></tr><tr><td>KP</td><td>65.0</td><td>101.2</td></tr><tr><td>KI</td><td>0.8</td><td>0.44</td></tr><tr><td>KD</td><td>90.0</td><td>97.495</td></tr></table><small>Inercia ×1.0 · recorrido 55% · costo 0.05546 → 0.05447</small><small>Inercia ×1.0 · recorrido 80% · costo 0.07078 → 0.06964</small><small>Inercia ×0.8 · recorrido 65% · costo 0.06142 → 0.06037</small><small>Inercia ×1.2 · recorrido 75% · costo 0.06772 → 0.11132</small></details>
+<fieldset class="controls" disabled>
+<h3>Movimiento</h3>
+<div class="row"><button data-cmd="cerrar">Cerrar lazo</button><button data-cmd="abrir">Abrir lazo</button></div>
+<form data-action="mover"><button type="button" data-flip-sign aria-label="Invertir signo de destino absoluto" title="Invertir signo">±</button><label>Destino absoluto · cuentas<input name="value" type="number" step="1" min="-2147483648" max="2147483647" required></label><button>Mover</button></form>
+<form data-action="relativo"><button type="button" data-flip-sign aria-label="Invertir signo de desplazamiento relativo" title="Invertir signo">±</button><label>Desplazamiento · cuentas<input type="number" name="value" step="1" required></label><label>Desde<select name="base"><option value="relativo">Posición medida X</option><option value="relativo_destino">Último destino</option></select></label><button>Mover relativo</button></form>
+<section><h3>Ensayos de referencia</h3><p data-field="pattern">—</p>
+<form data-action="ensayo"><label>Modo<select name="mode"><option>ESCALON</option><option>ALEATORIO</option><option>SENO</option></select></label>
+<label>Amplitud ±cuentas<input name="amplitude" type="number" min="1" step="1" value="100" required></label>
+<label>Intervalo · s<input data-modes="ESCALON ALEATORIO" name="interval" type="number" min="0.1" step="any" value="10" required></label>
+<label>Seno · Hz<input data-modes="SENO" name="frequency" type="number" min="0.000001" step="any" value="0.05" required></label>
+<label>Factor VEL seno<input data-modes="SENO" name="factor" type="number" min="0.000001" step="any" value="1" required></label>
+<label>Fase seno · grados<input data-modes="SENO" name="phase" type="number" step="any" min="-360" max="360" value="0" required></label>
+<label><input data-modes="SENO" name="auto_vel" type="checkbox" checked> Ajustar VEL para seno</label>
+<button>Iniciar ensayo</button><button value="ajustar_ensayo">Aplicar al ensayo activo</button></form><div class="group"><label><input type="checkbox" data-group> Incluir Y en seno conjunto</label> <button type="button" data-start-group>Iniciar seno en ejes seleccionados</button> <span data-group-status role="status"></span></div><button data-cmd="normal">Finalizar ensayo · modo normal</button> <a data-csv hidden href="/api/Y/escalon.csv">Descargar escalón CSV</a></section>
+<h3>Entradas y salidas</h3>
+<div class="io"><span data-input="1">ENT1 <b>—</b></span><span data-input="2">ENT2 <b>—</b></span><span data-input="3">ENT3 <b>—</b></span></div>
+<div class="output"><span data-output="1">SAL1 <b>—</b></span>
+<button data-cmd="encender" data-value="1" aria-label="Encender SAL1">Encender</button>
+<button data-cmd="apagar" data-value="1" aria-label="Apagar SAL1">Apagar</button></div><div class="output"><span data-output="2">SAL2 <b>—</b></span>
+<button data-cmd="encender" data-value="2" aria-label="Encender SAL2">Encender</button>
+<button data-cmd="apagar" data-value="2" aria-label="Apagar SAL2">Apagar</button></div><div class="output"><span data-output="3">SAL3 <b>—</b></span>
+<button data-cmd="encender" data-value="3" aria-label="Encender SAL3">Encender</button>
+<button data-cmd="apagar" data-value="3" aria-label="Apagar SAL3">Apagar</button></div>
+<p data-field="limits">—</p>
+<section><h3>Entonación</h3><p data-field="velocity">—</p>
+<form data-action="limites"><label>MINPOS · cuentas<input type="number" name="min" step="1" required></label><label>MAXPOS · cuentas<input type="number" name="max" step="1" required></label><button>Aplicar recorrido</button></form>
+<p data-field="bounds">—</p>
+<p data-field="param_status"></p>
+<table class="params"><thead><tr><th>Parámetro</th><th>Vigente en ESP32</th><th>Último enviado</th><th>Nuevo valor</th></tr></thead><tbody>
+<tr><th>KP<small></small></th><td data-active="KP">—</td><td data-sent="KP">—</td><td><form data-action="KP"><input aria-label="Nuevo KP" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>KI<small></small></th><td data-active="KI">—</td><td data-sent="KI">—</td><td><form data-action="KI"><input aria-label="Nuevo KI" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>KD<small></small></th><td data-active="KD">—</td><td data-sent="KD">—</td><td><form data-action="KD"><input aria-label="Nuevo KD" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>IL<small></small></th><td data-active="IL">—</td><td data-sent="IL">—</td><td><form data-action="IL"><input aria-label="Nuevo IL" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>UMAX<small>PWM</small></th><td data-active="UMAX">—</td><td data-sent="UMAX">—</td><td><form data-action="UMAX"><input aria-label="Nuevo UMAX" name="value" type="number" step="1" min="0" max="65535" required><button>Enviar</button></form></td></tr><tr><th>ACEL<small>cuentas/muestra²</small></th><td data-active="ACEL">—</td><td data-sent="ACEL">—</td><td><form data-action="ACEL"><input aria-label="Nuevo ACEL" name="value" type="number" step="any" min="1e-12"  required><button>Enviar</button></form></td></tr><tr><th>VEL<small>cuentas/muestra</small></th><td data-active="VEL">—</td><td data-sent="VEL">—</td><td><form data-action="VEL"><input aria-label="Nuevo VEL" name="value" type="number" step="any" min="1e-12"  required><button>Enviar</button></form></td></tr><tr><th>VELSEG<small>cuentas/muestra</small></th><td data-active="VELSEG">—</td><td data-sent="VELSEG">—</td><td><form data-action="VELSEG"><input aria-label="Nuevo VELSEG" name="value" type="number" step="any"   required><button>Enviar</button></form></td></tr><tr><th>RANGO<small>cuentas</small></th><td data-active="RANGO">—</td><td data-sent="RANGO">—</td><td><form data-action="RANGO"><input aria-label="Nuevo RANGO" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>MAGNITUD<small></small></th><td data-active="MAGNITUD">—</td><td data-sent="MAGNITUD">—</td><td><form data-action="MAGNITUD"><input aria-label="Nuevo MAGNITUD" name="value" type="number" step="any" min="0"  required><button>Enviar</button></form></td></tr><tr><th>Zona muerta<small>cuentas</small></th><td data-active="ZONA">—</td><td data-sent="ZONA">—</td><td><form data-action="ZONA"><input aria-label="Nuevo ZONA" name="value" type="number" step="1" min="0" max="2147483647" required><button>Enviar</button></form></td></tr><tr><th>ERRORMAX<small>cuentas</small></th><td data-active="ERRORPARAR">—</td><td data-sent="ERRORPARAR">—</td><td><form data-action="ERRORPARAR"><input aria-label="Nuevo ERRORPARAR" name="value" type="number" step="1" min="0" max="2147483647" required><button>Enviar</button></form></td></tr>
+
+<tr><th>UMIN<small>PWM mínimo (−UMAX)</small></th><td data-active="UMIN">—</td><td data-sent="UMIN">—</td><td>Solo lectura</td></tr>
+<tr><th>MINPOS<small>Destino mínimo · cuentas</small></th><td data-active="MINPOS">—</td><td data-sent="MINPOS">—</td><td><form data-action="MINPOS"><input aria-label="Nuevo MINPOS" name="value" type="number" step="1" min="-2147483648" max="2147483647" required><button>Enviar</button></form></td></tr>
+<tr><th>MAXPOS<small>Destino máximo · cuentas</small></th><td data-active="MAXPOS">—</td><td data-sent="MAXPOS">—</td><td><form data-action="MAXPOS"><input aria-label="Nuevo MAXPOS" name="value" type="number" step="1" min="-2147483648" max="2147483647" required><button>Enviar</button></form></td></tr>
+<tr><th>EMAX<small>Saturación del error PID</small></th><td data-active="EMAX">—</td><td data-sent="EMAX">—</td><td>Solo lectura</td></tr>
+<tr><th>EMIN<small>Tolerancia de trayectoria</small></th><td data-active="EMIN">—</td><td data-sent="EMIN">—</td><td>Solo lectura</td></tr>
+<tr><th>HAB<small>Bits de lazo e integral</small></th><td data-active="HAB">—</td><td data-sent="HAB">—</td><td>Solo lectura</td></tr>
+</tbody></table><button type="button" data-export>Exportar parámetros de Y (.json)</button> <span data-export-status role="status"></span></section>
+<section><h3>Búsqueda de inicio</h3>
+<p data-field="home">—</p><p data-field="home_phase">—</p>
+<label>Modo de búsqueda<select data-home-mode>
+<option value="auto">Automático según firmware</option>
+<option value="legacy">Legacy (OG) · paro desde Flask</option>
+<option value="protected">Mejorado · paro en el ESP32</option>
+</select></label>
+<form data-action="inicio"><label>Fuente<select name="value">
+<option value="0">Predeterminada</option><option value="1">ENT1</option><option value="2">ENT2</option><option value="3">ENT3</option><option value="4">Índice Z</option>
+</select></label><button>Armar solo captura manual</button></form><p>Para capturar manualmente, arma el sensor y usa Mover o Mover relativo. En Legacy, Flask ordena el paro al leer la marca. En Mejorado, el ESP32 corta el PWM al capturarla.</p>
+<form data-action="inicio_auto">
+<label>Paso con signo · cuentas<input name="step" type="number" step="1" required></label>
+<label>Recorrido máximo con signo · cuentas<input name="travel" type="number" step="1" required></label>
+
+<label>Offset desde la marca · cuentas<input name="offset" type="number" step="1" value="80"></label>
+<label>Tolerancia · cuentas<input name="tolerance" type="number" step="1" min="0" value="0" required></label>
+<label>Tiempo máximo · s<input name="timeout" type="number" step="any" min="1" max="3600" value="60" required></label>
+<button value="inicio_marca">Buscar inicio en la marca</button>
+<button value="inicio_offset">Buscar inicio con offset</button>
+<p>El recorrido se mide desde la posición inicial y lleva el mismo signo que el paso. El offset se suma a la marca solo al buscar con offset. Ambas búsquedas automáticas terminan con referencia cero y lazo cerrado.</p></form><button data-cmd="cancelar">Cancelar búsqueda</button></section>
+<section><h3>Mando manual y seguimiento</h3><form data-action="manual"><button type="button" data-flip-sign aria-label="Invertir signo de PWM manual" title="Invertir signo">±</button><label>PWM manual · entero de −65535 a +65535<input type="number" name="value" min="-65535" max="65535" step="1" required></label><button>Aplicar PWM</button></form><p>Aplicar PWM abre el lazo. El controlador limita la magnitud a UMAX.</p>
+<form data-action="seguir_con_velocidad"><button type="button" data-flip-sign aria-label="Invertir signo de VELSEG">±</button><label>Velocidad de seguimiento (VELSEG) · cuentas/muestra<input type="number" name="value" step="any" required></label><button>Activar seguimiento</button></form><button data-cmd="dejar_seguir">Quitar seguimiento</button></section>
+<button class="reset" data-cmd="restablecer">Restablecer eje…</button>
+</fieldset></article></main><footer>Programado por Edgar Omar Cadena Zepeda</footer><script>// Simulador aislado por eje para abrir esta página desde el disco.
+const demo = {};
+for (const [i,panel] of Array.from(document.querySelectorAll("article")).entries()) {
+  demo[panel.dataset.url] = {x:0,xt:0,u:0,hab:1,inputs:0,outputs:0,limits:0,tracking:0,
+    bi:0,z:i,home:1,posini:0,protected_home:!!i,bounds:[-10000,10000],target:null,
+    simulated:true,has_bounds:!!i,has_parameters:!!i,active:{KP:.1,KI:.001,KD:.023,IL:1000,UMAX:50000,EMAX:4000,EMIN:10,VELSEG:0,RANGO:500,MAGNITUD:1,ZONA:2,ERRORPARAR:1000},sent:{VEL:5,ACEL:.1},last_vel:5,pattern:"NORMAL",offset:i,home_phase:null};
+}
+async function fetch(url,options={}) {
+  const s=demo[url], now=performance.now()/1000;
+  const response=(message,error=false)=>({ok:!error,json:async()=>error?{error:message}:{message}});
+  function pattern(state,v) {
+    state.plan=v; state.pattern=v.mode; state.epoch=now;
+    state.last_vel=v.mode==="SENO" && v.auto_vel ? +(2*Math.PI*v.frequency*v.amplitude*.01*v.factor).toFixed(3) : state.sent.VEL;
+  }
+  if(options.method==="POST"){
+    const {cmd,value:v}=JSON.parse(options.body);
+    switch(cmd){
+      case "ensayo_grupo": for(const [axis,plan] of Object.entries(v)) pattern(demo["/api/"+axis],plan); break;
+      case "ensayo": case "ajustar_ensayo": pattern(s,v);break;
+      case "normal": s.pattern="NORMAL";s.last_vel=s.sent.VEL;break;
+      case "cerrar": s.hab=1;break;
+      case "restablecer": s.x=s.xt=0;
+      case "abrir": case "cancelar": s.hab=s.u=s.bi=s.tracking=0;s.plan=null;s.pattern="NORMAL";s.home_phase=s.target=null;s.auto=false;break;
+      case "inicio": case "inicio_marca": case "inicio_offset":
+        s.searchMode=v.mode==="auto"?(s.protected_home?"protected":"legacy"):v.mode;
+        if(s.searchMode==="protected" && !s.protected_home)return response("El OG usa Legacy.",true);
+        if(!s.protected_home && v.source>1)return response("El OG usa ENT1.",true);
+        s.home=(v?.source??v)||1;s.bi=1;s.hab=s.u=0;s.home_phase="Esperando marca";s.markTime=cmd==="inicio"?Infinity:now+2;s.auto=cmd!=="inicio";s.delta=cmd==="inicio_offset"?v.offset:0;
+        if(s.auto){s.hab=1;s.target=s.x+Math.sign(v.step)*Math.min(Math.abs(v.step),Math.abs(v.travel));}
+        if(s.auto)s.last_search={modo:s.searchMode,fuente_seleccionada:v.source,paso_cuentas:v.step,recorrido_maximo_cuentas:v.travel,offset_cuentas:s.delta,tolerancia_cuentas:v.tolerance,tiempo_maximo_s:v.timeout};s.pattern="NORMAL";break;
+      case "mover": case "relativo": case "relativo_destino": {
+        if(cmd==="relativo_destino" && s.target==null)return response("Primero envíe un destino.",true);
+        const dest=v+(cmd==="relativo"?s.x:cmd==="relativo_destino"?s.target:0);
+        if(dest<s.bounds[0]||dest>s.bounds[1])return response("Destino fuera de recorrido.",true);
+        if(s.bi===1 && !s.auto && dest!==s.x){s.hab=1;s.markTime=now+1;}
+        s.target=dest;s.pattern="NORMAL";break;
+      }
+      case "manual": s.u=v;s.hab=0;break;
+      case "encender": s.outputs|=1<<(v-1);break;
+      case "apagar": s.outputs&=~(1<<(v-1));break;
+      case "MINPOS": case "MAXPOS":
+        if (cmd==="MINPOS" ? v>=s.bounds[1] : v<=s.bounds[0]) return response("Revise el recorrido.",true);
+        s.bounds[cmd==="MINPOS"?0:1]=v;
+        if(s.has_bounds)Object.assign(s.sent,{MINPOS:s.bounds[0],MAXPOS:s.bounds[1]});break;
+      case "limites": if(v.min>=v.max)return response("Revise el recorrido.",true);s.bounds=[v.min,v.max];if(s.has_bounds)Object.assign(s.sent,{MINPOS:v.min,MAXPOS:v.max});break;
+      case "seguir_con_velocidad": s.sent.VELSEG=v;s.tracking=1;break;
+      case "dejar_seguir": s.tracking=0;break;
+      default: s.sent[cmd]=v;if(cmd==="VEL")s.last_vel=v;
+    }
+    return response("Aplicado en la vista previa.");
+  }
+  if(s.bi===1 && now>=s.markTime){
+    s.posini=s.x;s.bi=2;
+    if(s.searchMode==="legacy")s.home_phase="Marca capturada · esperando sondeo de Flask";
+  }
+  if(s.bi===2 && (s.home_phase==="Esperando marca" || s.home_phase==="Marca capturada · esperando sondeo de Flask") && (s.searchMode==="protected" || now>s.markTime+.5)){
+    s.hab=s.u=0;s.target=null;
+    s.home_phase=s.auto?"Verificando paro en la marca":null;s.notice="Captura simulada · eje detenido.";s.resume=now+1;
+  }
+  if(s.home_phase==="Verificando paro en la marca" && s.auto && now>=s.resume){
+    s.bi=0;s.hab=1;s.target=s.posini+s.delta;s.home_phase="Regresando al origen";
+  }
+  if(s.home_phase==="Regresando al origen" && Math.abs(s.x-s.target)<=1){
+    s.x=s.xt=s.target=0;s.hab=1;s.home_phase=null;s.notice="Eje listo · referencia 0 y lazo cerrado.";
+  }
+  if(s.hab){
+    const p=s.plan,t=now-s.epoch;
+    if(s.pattern!=="NORMAL")s.target=Math.round(p.amplitude*(p.mode==="SENO"?Math.sin(2*Math.PI*t*p.frequency+p.phase*Math.PI/180):p.mode==="ESCALON"?(Math.floor(t/p.interval)%2?-1:1):Math.sin(Math.floor(t/p.interval)*251)));
+    s.xt=s.target??Math.round(220*Math.sin(now+s.offset));s.x+=Math.round((s.xt-s.x)*.4);s.u=s.xt-s.x;
+  }
+  s.inputs=Math.floor(now+s.offset)%8;
+  if(!s.has_parameters)s.active=null;
+  else Object.assign(s.active,s.sent,{VEL:s.last_vel,HAB:s.hab,UMIN:-(s.sent.UMAX??50000),MINPOS:s.bounds[0],MAXPOS:s.bounds[1]});
+  return {ok:true,json:async()=>s};
+}
+"use strict";
+function testValues(form) {
+  const data = Object.fromEntries(new FormData(form));
+  data.auto_vel = form.elements.auto_vel.checked;
+  for (const name of ["amplitude","interval","frequency","factor","phase"]) {
+    if (name in data) data[name] = Number(data[name]);
+  }
+  return data;
+}
+const groupButtons = document.querySelectorAll("[data-start-group]");
+for (const button of groupButtons) button.addEventListener("click", async () => {
+  const status = button.parentElement.querySelector("[data-group-status]");
+  const plans = {}; let url;
+  for (const control of groupButtons) control.disabled = true;
+  try {
+    for (const box of document.querySelectorAll("[data-group]:checked")) {
+      const panel = box.closest("article"), form = panel.querySelector('[data-action="ensayo"]');
+      if (box.disabled || panel.querySelector("fieldset").disabled) throw Error("Eje sin comunicación.");
+      if (!form.reportValidity()) return;
+      plans[panel.dataset.axis] = {...testValues(form), mode:"SENO"};
+      url = panel.dataset.url;
+    }
+    if (!url) throw Error("Seleccione al menos un eje.");
+    const res = await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"ensayo_grupo",value:plans})});
+    const data = await res.json();
+    status.textContent = data.error || data.message;
+  } catch (e) {status.textContent = e.message;}
+  finally {for (const control of groupButtons) control.disabled = false;}
+});
+for (const panel of document.querySelectorAll("article")) {
+  const find = selector => panel.querySelector(selector);
+  const field = (name, value) => { find('[data-field="'+name+'"]').textContent = value; };
+  const controls = find("fieldset");
+  const status = find(".status");
+  const feedback = find(".feedback");
+  const testForm = find('[data-action="ensayo"]');
+  const group = find(".group");
+  function showTestFields() {
+    const sine = testForm.elements.mode.value === "SENO";
+    for (const input of testForm.querySelectorAll("[data-modes]")) {
+      const visible = input.dataset.modes.split(" ").includes(testForm.elements.mode.value)
+        && (input.name !== "factor" || testForm.elements.auto_vel.checked);
+      input.disabled = !visible;
+      input.closest("label").hidden = !visible;
+    }
+    if (group) {
+      group.hidden = !sine;
+      if (!sine) group.querySelector("[data-group]").checked = false;
+    }
+  }
+  testForm.addEventListener("change", showTestFields);
+  showTestFields();
+  const samples = [];
+  let online = false, writing = false;
+  const canvas = find("canvas");
+  function draw() {
+    const w = canvas.clientWidth, h = canvas.clientHeight, ratio = window.devicePixelRatio || 1;
+    canvas.width = w * ratio; canvas.height = h * ratio;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(ratio, ratio);
+    const now = performance.now();
+    while (samples.length && now - samples[0].t > 60000) samples.shift();
+    const values = samples.filter(s => s.x != null).flatMap(s => [s.x, s.xt]);
+    if (!values.length) return;
+    const lo = Math.min(...values), hi = Math.max(...values);
+    const y = v => hi === lo ? h/2 : 12+(h-24)*(hi-v)/(hi-lo);
+    ctx.font = "11px monospace"; ctx.fillStyle = "#abbfc7";
+    const left = Math.max(32,ctx.measureText(String(lo)).width+8,ctx.measureText(String(hi)).width+8);
+    for (const v of new Set([lo, hi])) {
+      ctx.fillText(String(v), 2, y(v)+3);
+      ctx.strokeStyle = "#344652"; ctx.beginPath(); ctx.moveTo(left,y(v)); ctx.lineTo(w,y(v)); ctx.stroke();
+    }
+    for (const [key,color] of [["xt","#efb96e"],["x","#66ddcb"]]) {
+      ctx.strokeStyle = color; ctx.setLineDash(key === "x" ? [4,2] : []);
+      ctx.beginPath(); let gap = true;
+      for (const s of samples) {
+        if (s.x == null) { gap = true; continue; }
+        const x = w - 2 - (w-left-2)*(now-s.t)/60000;
+        if (gap) ctx.moveTo(x,y(s[key])); else ctx.lineTo(x,y(s[key]));
+        gap = false;
+      }
+      ctx.stroke();
+    }
+  }
+  new ResizeObserver(draw).observe(canvas);
+  function lamps(selector, bits) {
+    panel.querySelectorAll(selector).forEach((el,i) => {
+      const level = bits == null ? "—" : String((bits >> i) & 1);
+      el.dataset.level = level; el.querySelector("b").textContent = level;
+    });
+  }
+  function render(s) {
+    for (const key of ["x","xt","u","target"]) field(key,s?.[key] ?? "—");
+    lamps("[data-input]",s?.inputs); lamps("[data-output]",s?.outputs);
+    field("mode", s ? `Lazo ${s.hab&1?"cerrado":"abierto"} · Integral ${s.hab&2?"activa":"inactiva"} · Seguimiento ${s.tracking?"activo":"inactivo"}` : "Estado desconocido");
+    field("limits", s ? "Límites · "+([[1,"negativo activo"],[2,"positivo activo"],[4,"paro negativo"],[8,"paro positivo"]].filter(([mask])=>s.limits&mask).map(([,name])=>name).join(", ") || "libres") : "Límites · —");
+    field("home", s ? `${["Inactiva","Esperando flanco","Inicio capturado"][s.bi]} · ${s.home===4?"Índice Z":"ENT"+(s.home || 1)}${s.bi===2?" · POSINI "+s.posini:""} · Z ${s.z&1?"nivel "+((s.z>>1)&1):"deshabilitado"}${s.z&4?" · captura "+s.zpos:""}` : "Inicio · —");
+    field("bounds",s ? (s.has_bounds ? "Destinos permitidos en ESP32 · " : "Destinos permitidos solo en el maestro · ")+s.bounds.join(" a ")+" cuentas" : "Recorrido desconocido");
+    field("pattern",s ? "Modo · "+s.pattern : "Modo desconocido");
+    field("param_status", s ? (s.has_parameters ? "" : "Este firmware no admite lectura de parámetros.") : "Sin lectura del ESP32.");
+    panel.querySelectorAll("[data-active]").forEach(el => {
+      const value = s?.active?.[el.dataset.active];
+      let display = value;
+      // Mostrar el decimal más corto que reproduce la misma lectura float32.
+      if (Number.isFinite(value) && !Number.isInteger(value)) {
+        for (let digits = 1; digits <= 9; digits++) {
+          const candidate = Number(value.toPrecision(digits));
+          if (Math.fround(candidate) === value) { display = candidate; break; }
+        }
+      }
+      el.textContent = display ?? "—";
+      el.title = value == null ? "" : String(value);
+    });
+    panel.querySelectorAll("[data-sent]").forEach(el=>el.textContent=(el.dataset.sent === "VEL" ? s?.last_vel : s?.sent?.[el.dataset.sent]) ?? "—");
+    for (const name of ["MINPOS","MAXPOS"]) find('[data-action="'+name+'"] button').disabled = !s;
+    find("[data-export]").disabled = !s?.has_bounds || !s?.has_parameters;
+    const speed = find('[data-action="seguir_con_velocidad"] input');
+    if (s?.sent?.VELSEG != null) speed.placeholder = "Enviado: " + s.sent.VELSEG;
+    if (s?.startup_error) status.textContent += " · " + s.startup_error;
+    field("velocity", "VEL base enviada · "+(s?.sent?.VEL ?? "—")+" | Última VEL escrita · "+(s?.last_vel ?? "—")+" cuentas/muestra");
+    field("home_phase", [s?.home_phase,s?.notice].filter(Boolean).join(" · "));
+    find("[data-csv]").hidden = !s?.capture;
+    const mode = find("[data-home-mode]");
+    mode.disabled = !s || !!s.home_phase;
+    mode.options[2].disabled = !s?.protected_home;
+    if (s && !s.protected_home && mode.value === "protected") mode.value = "auto";
+    for (const start of panel.querySelectorAll('[data-action^="inicio"] button')) start.disabled = !s || !!s.home_phase;
+    const source = find('[data-action="inicio"] select');
+    for (const n of [2,3]) source.options[n].disabled = !s?.protected_home;
+    source.options[4].disabled = !(s?.z & 1);
+    if (source.selectedOptions[0].disabled) source.value = "0";
+    samples.push({t:performance.now(),x:s?.x,xt:s?.xt}); draw();
+  }
+  async function poll() {
+    try {
+      const res = await fetch(panel.dataset.url,{cache:"no-store"});
+      const s = await res.json(); if (!res.ok) throw Error(s.error);
+      online = true; status.textContent =  "Simulado · "+new Date().toLocaleTimeString();
+      render(s);
+    } catch (e) {
+      online = false; status.textContent = "Sin comunicación · "+e.message; render(null);
+    }
+    status.classList.toggle("online", online);
+    controls.disabled = !online || writing;
+  }
+  async function tick() {
+    await poll();
+    setTimeout(tick, Number(document.body.dataset.poll));
+  }
+  function post(cmd,value) {
+    return fetch(panel.dataset.url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd,value})});
+  }
+  async function send(cmd,value) {
+    if (writing || !online) return;
+    if (cmd==="restablecer" && !confirm("¿Abrir el lazo y poner a cero el encoder de "+find("h2").textContent+"?")) return;
+    writing = true; controls.disabled = true; feedback.textContent = "Enviando…";
+    try {
+      const res = await post(cmd,value);
+      const data = await res.json(); if (!res.ok) throw Error(data.error);
+      feedback.textContent = cmd+" · "+data.message;
+    } catch(e) { feedback.textContent = "Error · "+e.message; }
+    finally { writing = false; controls.disabled = !online; }
+  }
+  find("[data-export]").addEventListener("click", async () => {
+    const status = find("[data-export-status]");
+    try {
+      const fields = find('[data-action="inicio_auto"]').elements;
+      const read = name => {
+        if (fields[name].validity.badInput) throw Error("Revise el campo de búsqueda: " + name);
+        return fields[name].value === "" ? null : fields[name].valueAsNumber;
+      };
+      const search = {
+        modo: find("[data-home-mode]").value,
+        fuente_seleccionada: Number(find('[data-action="inicio"] select').value),
+        paso_cuentas: read("step"), recorrido_maximo_cuentas: read("travel"),
+        offset_cuentas: read("offset"), tolerancia_cuentas: read("tolerance"),
+        tiempo_maximo_s: read("timeout")
+      };
+      const response = await fetch(panel.dataset.url, {cache:"no-store"});
+      const state = await response.json();
+      if (!response.ok || state.active?.MINPOS == null || state.active?.MAXPOS == null)
+        throw Error(state.error || "No se obtuvo la lectura completa del ESP32.");
+      const date = new Date().toISOString();
+      const axis = panel.dataset.axis;
+      const record = {eje:axis, direccion_modbus:Number(panel.dataset.address), fecha_utc:date,
+                      origen:state.simulated ? "simulacion" : "ESP32", entonacion:state.active,
+                      busqueda_inicio:{formulario:search, ultima_automatica_iniciada:state.last_search ?? null}};
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(record,null,2)+"\n"], {type:"application/json"}));
+      link.download = "ServoESP32-"+axis+"-"+date.replace(/:/g,"-")+".json";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      status.textContent = "JSON generado para el eje " + axis + ".";
+    } catch (error) { status.textContent = error.message; }
+  });
+  panel.addEventListener("click",e=>{
+    const flip = e.target.closest("[data-flip-sign]");
+    if (flip) {
+      const input = flip.form.elements.namedItem("value");
+      if (Number.isFinite(input.valueAsNumber)) input.valueAsNumber = -input.valueAsNumber;
+      input.focus();
+      return;
+    }
+    const btn=e.target.closest("[data-cmd]");
+    if(btn) send(btn.dataset.cmd,btn.dataset.value ? Number(btn.dataset.value) : null);
+  });
+  panel.addEventListener("submit",e=>{
+    e.preventDefault(); const f=e.target;
+    const action=f.dataset.action;
+    if (action === "ensayo") send(e.submitter?.value || action,testValues(f));
+    else if (action === "inicio") send(action,{source:Number(f.elements.value.value),mode:find("[data-home-mode]").value});
+    else if (action === "relativo") send(f.elements.base.value,Number(f.elements.value.value));
+    else if (action === "inicio_auto" || action === "limites") {
+      const data=Object.fromEntries(new FormData(f));
+      if (action === "inicio_auto") {
+        if (!Number(data.travel) || Math.sign(Number(data.step)) !== Math.sign(Number(data.travel))) {
+          feedback.textContent = "Paso y recorrido deben ser distintos de cero y llevar el mismo signo.";
+          f.elements.travel.focus();
+          return;
+        }
+        if (e.submitter?.value === "inicio_offset" && data.offset === "") {
+          feedback.textContent = "Indique el offset desde la marca en cuentas.";
+          f.elements.offset.focus();
+          return;
+        }
+      }
+      for (const key of Object.keys(data)) if(key !== "mode") data[key]=Number(data[key]);
+      if (action === "inicio_auto") {
+        data.source = Number(find('[data-action="inicio"] select').value);
+        data.mode = find("[data-home-mode]").value;
+      }
+      send(action === "inicio_auto" ? (e.submitter?.value || "inicio_marca") : action,data);
+    } else send(action,Number(f.elements.value.value));
+  });
+  tick();
+}
+</script></body></html>

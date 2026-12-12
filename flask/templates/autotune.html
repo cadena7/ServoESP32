@@ -1,0 +1,51 @@
+<details class="tune" data-bank='{{ bank_defaults[axis]|tojson }}'  data-tune="{{ url_for('tune',axis=axis) }}">
+<summary>Autotuning PID · {{ axis }}</summary>
+<p class="hint">Simulación local. Este ensayo no escribe en el ESP32.</p>
+<form>
+<fieldset>
+<label>Entorno<select name="mode"><option value="sim">Simulador DC</option><option value="real">Banco físico · RTU {{ address }}</option></select></label>
+<label>Objetivo<select name="profile"><option value="precision">Precisión</option><option value="equilibrado">Equilibrado</option><option value="rapido">Rápido</option><option value="conservador">Conservador</option></select></label>
+<button type="button" data-op="read" hidden>Leer PID y usar X como centro</button>
+<small class="actual"></small>
+{% for name,label,value in [('center','Centro virtual',0),('low','Mínimo',-1000),('high','Máximo',1000),('margin','Margen por lado · %',20),('amp','Excursión ±',400),('tol','Tolerancia ±',5),('vel','VEL · ct/muestra',5),('acel','ACEL · ct/muestra²',0.16),('il','IL · límite integral',2000),('zona','ZONA · ct',0),('pwm','UMAX · PWM',12000),('error','ERRORPARAR · ct',250),('seconds','Ventana · s',2),('minutes','Tiempo total · min',30),('budget','Propuestas · 4 a 100',25),('inertia','Inercia relativa',1),('backlash','Holgura · cuentas',1),('friction','Fricción · PWM',15)] %}
+<label>{{ label }}<input required name="{{ name }}" type="number" step="{{ 'any' if name in ('seconds','inertia','vel','acel','il') else '1' }}" value="{{ value }}"></label>
+{% endfor %}
+<small class="wide" data-caps></small>
+<button type="button" data-defaults hidden>Recuperar ajustes de arranque</button>
+<label class="wide"><input type="checkbox" name="loads"> Validar con ±20 % de inercia simulada</label>
+<label class="wide">Pesos en % · ITAE, sobreimpulso, tiempo, error final, vibración, PWM, variación<input name="weights" required value="25,20,15,20,10,5,5"></label>
+{% for key,label in [('extras','Ajustar también IL y ZONA'),('trajectory','Explorar VEL y ACEL menores'),('full','Guardar todas las curvas · RTU más lento')] %}
+<label class="wide"><input type="checkbox" name="{{ key }}"> {{ label }}</label>
+{% endfor %}
+<div class="physical" hidden>
+{% for key,label in [('stable','El PID inicial ya es estable'),('free','Es seguro retirar el par en cada parada'),('clear','Recorrido libre y margen de frenado verificado'),('limits','Ambos fines de carrera probados'),('encoder','Sentido del encoder comprobado'),('estop','Paro físico independiente disponible'),('attend','Permaneceré supervisando el banco')] %}
+<label><input name="{{ key }}" type="checkbox"> {{ label }}</label>
+{% endfor %}
+</div>
+<button type="button" data-op="check">Verificar</button><button data-op="start" type="button">Iniciar simulación</button>
+</fieldset>
+</form>
+<div class="row">
+<button data-op="pause" disabled>Pausar al terminar tramo</button><button data-op="resume" disabled>Continuar</button>
+<button data-op="stop" disabled>PARO · cancelar y poner a cero</button>
+</div>
+<small>El paro abre el lazo y recupera los ajustes previos. Al estabilizarse el encoder, la posición de parada pasa a ser cero. No hay regreso al origen. Ante peligro usa el paro físico.</small>
+<p class="note" role="alert"></p>
+<div class="results" hidden>
+<h3 class="phase"></h3><progress></progress><p class="stats"></p>
+<small class="reason"></small>
+<p class="current"></p><div class="plots"></div>
+<table class="params"></table>
+<p class="checks"></p>
+<div class="row">
+<button data-op="cgain" hidden>Optimizar CGAIN · segunda etapa</button>
+<button data-op="pure" hidden>Volver al PID puro</button>
+<button data-op="apply" hidden>Aplicar en RAM</button>
+<button data-op="restore" hidden>Restaurar originales</button>
+<button data-op="save" hidden>Guardar al arranque</button>
+</div>
+<p class="ram"></p>
+<a class="pid-file" hidden href="{{ url_for('tune',axis=axis,export='params') }}">Descargar parámetros PID · JSON</a>
+<div class="downloads">{% for ext,title in [('json','Sesión JSON'),('csv','Curvas CSV'),('md','Reporte MD')] %}<a href="{{ url_for('tune',axis=axis,export=ext) }}">{{ title }}</a> {% endfor %}</div>
+</div>
+</details>
